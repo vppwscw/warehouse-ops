@@ -98,7 +98,7 @@ function refreshColorHint(inputEl, hintEl){
 }
 const WH_KEYS = ['A','B'];
 const WH_PLAIN = { A:'คลัง A', B:'คลัง B' };
-const STATUS_LABEL = { pending:'รออนุมัติ', approved:'อนุมัติแล้ว', rejected:'ไม่อนุมัติ', open:'กำลังทำงาน' };
+const STATUS_LABEL = { pending:'รอตรวจ', approved:'เสร็จแล้ว', rejected:'ไม่ผ่าน', open:'กำลังทำงาน' };
 const ADMIN_USERS_FN = SUPABASE_URL + '/functions/v1/admin-users';
 // LV model: positions(id,name,lv,active,sort) loaded after login. role is only
 // used to tell ADMIN apart; every other permission reads the position's LV.
@@ -440,6 +440,7 @@ function renderNav(){
   // non-admin sees only โปรไฟล์ของฉัน + ออกจากระบบ in the account menu
   const adm = canManageUsers();
   document.getElementById('gearBtn').hidden = !adm;
+  document.getElementById('mobUsersBtn').hidden = !adm;
   document.getElementById('exportCsvBtn').hidden = !adm;
   document.getElementById('navList').innerHTML = items.map(n=>`
   <button type="button" class="navbtn" data-view="${n.id}" data-tip="${n.label}" aria-current="${n.id===activeView}">
@@ -456,64 +457,30 @@ document.getElementById('deniedLockIcon').innerHTML = ICONS.lock;
 // account actions — give each a glyph + label, then dock the row into the
 // sidebar bottom on tablet/desktop, or leave it in the page header on phones
 // (where the sidebar is replaced by the bottom tab bar).
-document.getElementById('gearBtn').dataset.tip = 'ผู้ใช้งานระบบ'; document.getElementById('exportCsvBtn').dataset.tip = 'ส่งออก CSV'; document.getElementById('changePwBtn').dataset.tip = 'โปรไฟล์ของฉัน'; document.getElementById('logoutBtn').dataset.tip = 'ออกจากระบบ';
+document.getElementById('gearBtn').dataset.tip = 'ผู้ใช้งานระบบ'; document.getElementById('changePwBtn').dataset.tip = 'โปรไฟล์ของฉัน'; document.getElementById('logoutBtn').dataset.tip = 'ออกจากระบบ';
 document.getElementById('gearBtn').innerHTML      = ICONS.gear     + '<span class="act-tx">ผู้ใช้งานระบบ</span>';
-document.getElementById('exportCsvBtn').innerHTML = ICONS.download + '<span class="act-tx">ส่งออก CSV</span>';
+document.getElementById('exportCsvBtn').innerHTML = ICONS.download + '<span>ส่งออก CSV</span>';
 document.getElementById('changePwBtn').innerHTML  = ICONS.id       + '<span class="act-tx">โปรไฟล์ของฉัน</span>';
 document.getElementById('logoutBtn').innerHTML    = ICONS.logout   + '<span class="act-tx">ออกจากระบบ</span>';
 (function(){
   const acts = document.getElementById('acctActions');
   const side = document.querySelector('.sidebar');
-  const sync = document.getElementById('syncBox');
   const head = document.querySelector('.pagehead');
   const mq   = window.matchMedia('(min-width:640px)');
-  const place = () => { mq.matches ? side.insertBefore(acts, sync) : head.appendChild(acts); };
+  const place = () => { mq.matches ? side.appendChild(acts) : head.appendChild(acts); };
   place();
   mq.addEventListener('change', place);
 })();
 
-// ---- sidebar collapse (rail) ----
-// Manual toggle (button at sidebar bottom or "[" key); choice saved in
-// localStorage 'wo.sidebar' ('rail'|'full'). html.sb-rail is also set before first
-// paint by js/sidebar-init.js. <=960px is forced collapsed (toggle hidden by CSS).
+// ---- icon rail: always collapsed; only the hovered / focused item shows its label ----
 (function(){
-  const root   = document.documentElement;
-  const toggle = document.getElementById('railToggle');
-  if (!toggle) return;
-  toggle.innerHTML = ICONS.chevron + '<span class="nav-tx">ย่อเมนู</span><kbd class="sb-kbd">[</kbd>';
-  const label  = toggle.querySelector('.nav-tx');
-  const forceMq = window.matchMedia('(max-width:960px)');
-  const getPref = () => { try{ return localStorage.getItem('wo.sidebar'); }catch(e){ return null; } };
-  const paint = () => {
-    const r = root.classList.contains('sb-rail');
-    const t = r ? 'ขยายเมนู' : 'ย่อเมนู';
-    toggle.setAttribute('aria-pressed', r); toggle.setAttribute('aria-label', t);
-    toggle.dataset.tip = t; label.textContent = t;
-  };
-  const set = (r) => {
-    try{ localStorage.setItem('wo.sidebar', r ? 'rail' : 'full'); }catch(e){}
-    root.classList.toggle('sb-rail', r || forceMq.matches); paint();
-  };
-  toggle.addEventListener('click', () => set(getPref() !== 'rail'));
-  document.addEventListener('keydown', e => {
-    if (e.key !== '[' || e.ctrlKey || e.metaKey || e.altKey || forceMq.matches) return;
-    if (document.getElementById('appShell').hidden) return;
-    const t = e.target, tag = t && t.tagName;
-    if (tag==='INPUT' || tag==='TEXTAREA' || tag==='SELECT' || (t && t.isContentEditable)) return;
-    set(getPref() !== 'rail');
-  });
-  forceMq.addEventListener('change', paint);
-  paint();
-
-  // tooltip on hover/focus — only while collapsed
   const side = document.getElementById('sidebar');
   const tip = document.createElement('div'); tip.className = 'sb-tip'; tip.setAttribute('role','tooltip'); document.body.appendChild(tip);
   const hide = () => tip.classList.remove('on');
   const show = el => {
-    if (!root.classList.contains('sb-rail')) return hide();
     const txt = el.dataset.tip; if (!txt) return hide();
     const r = el.getBoundingClientRect();
-    tip.textContent = txt; tip.style.left = (r.right + 12) + 'px'; tip.style.top = (r.top + r.height/2) + 'px'; tip.classList.add('on');
+    tip.textContent = txt; tip.style.left = (r.right + 14) + 'px'; tip.style.top = (r.top + r.height/2) + 'px'; tip.classList.add('on');
   };
   const tipEl = e => e.target.closest && e.target.closest('[data-tip]');
   side.addEventListener('mouseover', e => { const el = tipEl(e); el ? show(el) : hide(); });
@@ -522,7 +489,17 @@ document.getElementById('logoutBtn').innerHTML    = ICONS.logout   + '<span clas
   side.addEventListener('focusout', hide);
   side.addEventListener('click', hide);
   side.addEventListener('scroll', hide);
-  new MutationObserver(hide).observe(root, {attributes:true, attributeFilter:['class']});
+})();
+// ---- table density (stored per browser) ----
+(function(){
+  const btns = document.querySelectorAll('[data-density]');
+  const set = v => {
+    document.body.classList.toggle('compact', v === '1');
+    btns.forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.density === v)));
+  };
+  let saved = '0'; try{ saved = localStorage.getItem('wo.density') || '0'; }catch(e){}
+  set(saved);
+  btns.forEach(b=>b.addEventListener('click', ()=>{ set(b.dataset.density); try{ localStorage.setItem('wo.density', b.dataset.density); }catch(e){} }));
 })();
 
 // which filter controls make sense on each view (others are hidden)
@@ -530,7 +507,7 @@ const VIEW_FILTERS = {
   dashboard: ['range','wh','dept','search'],
   details:   ['range','wh','dept'],   // this view has its own search box in the table toolbar
   queue:     ['wh','dept','search'],
-  tasks:     ['wh','dept','search'],
+  tasks:     [],   // master-detail has its own warehouse tabs and search
   positions: [],
   employees: ['wh','dept','search'],
   skillmatrix: [],   // the Skill page has its own warehouse tabs, search and dept chips
@@ -624,7 +601,8 @@ function goView(id){
   document.getElementById('view-'+id).classList.add('active');
   const n = ALL_NAV.find(x=>x.id===id) || NAV[0];
   document.getElementById('pageTitle').textContent = n.title;
-  document.getElementById('pageSub').textContent = n.sub;
+  document.querySelectorAll('[data-top-views]').forEach(el=>el.classList.toggle('off', !el.dataset.topViews.split(' ').includes(id)));
+  document.getElementById('addDeptOpenBtn').hidden = isReadOnly();
   if (id==='users') Promise.all([refreshUsers(), refreshScopes()]).then(renderUsersTable);
   if (id==='tasks') refreshTasksAdmin().then(render);
   if (id==='employees') refreshEmployeesAll().then(render);
@@ -640,7 +618,7 @@ document.addEventListener('change', e=>{
 // clickable <th> with no key handler is a keyboard-nav dead end)
 document.addEventListener('keydown', e=>{
   if (e.key !== 'Enter' && e.key !== ' ') return;
-  const th = e.target.closest('[data-dt-sort],[data-task-sort],[data-emp-sort]');
+  const th = e.target.closest('[data-dt-sort],[data-emp-sort]');
   if (!th) return;
   e.preventDefault();
   th.click();
@@ -682,6 +660,9 @@ document.addEventListener('click', e=>{
     document.querySelectorAll('#emTabs .chip').forEach(c=>c.setAttribute('aria-pressed', String(c===etChip)));
     renderEmpTable(); return;
   }
+
+  if (e.target.closest('#mobUsersBtn')){ goView('users'); return; }
+  if (e.target.closest('#mobProfileBtn')){ openProfileModal(); return; }
 
   const navBtn = e.target.closest('[data-view]');
   if (navBtn){ goView(navBtn.dataset.view); return; }
@@ -738,10 +719,6 @@ document.addEventListener('click', e=>{
   const taskDelBtn = e.target.closest('[data-task-del]');
   if (taskDelBtn){ deleteTask(taskDelBtn.dataset.taskDel); return; }
 
-  if (e.target.closest('#toggleAddDeptBtn')){ const f = document.getElementById('addDeptForm'); f.hidden = !f.hidden;
-    if (!f.hidden) refreshColorHint(document.getElementById('ndColor'), document.getElementById('ndColorHint'));
-    return; }
-  if (e.target.closest('#cancelAddDeptBtn')){ document.getElementById('addDeptForm').hidden = true; return; }
   if (e.target.closest('#createDeptBtn')){ createDeptFromForm(); return; }
   const deptSaveBtn = e.target.closest('[data-dept-save]');
   if (deptSaveBtn){ saveDeptRow(deptSaveBtn.dataset.deptSave); return; }
@@ -803,11 +780,6 @@ document.addEventListener('click', e=>{
     render(); refocusSort('#dtHead', 'data-dt-sort', k); return;
   }
 
-  const taskSortTh = e.target.closest('#tasksHead [data-task-sort]');
-  if (taskSortTh){
-    const k = taskSortTh.dataset.taskSort;
-    toggleSort(taskSort, k); renderTasksAdmin(); refocusSort('#tasksHead', 'data-task-sort', k); return;
-  }
   const empSortTh = e.target.closest('#employeesHead [data-emp-sort]');
   if (empSortTh){
     const k = empSortTh.dataset.empSort;
@@ -1108,39 +1080,6 @@ function ageText(iso){
   return Math.floor(h / 24) + ' วัน';
 }
 
-// Amber strip = the ADMIN's one "act now". Counts pending jobs in the current
-// department scope but ignores the date filter — a job stuck pending for days
-// should still show even while looking at "วันนี้".
-function renderActionStrip(){
-  const el = document.getElementById('actionStrip');
-  if (!el) return;
-  el.hidden = true; return;   // approval queue removed 2026-11-24
-  const pend = jobs.filter(j => (j.status||'approved')==='pending' && matchScope(j));
-  el.hidden = false;
-  if (!pend.length){
-    el.className = 'action-strip ok';
-    el.innerHTML = `<span class="as-text">✓ ไม่มีงานค้างอนุมัติ</span>`;
-    return;
-  }
-  const oldest = pend.reduce((m,j)=> (j.created_at||'') && (j.created_at < m) ? j.created_at : m, pend[0].created_at || '');
-  el.className = 'action-strip';
-  el.innerHTML = `<span class="as-text">⚠ มีงานรออนุมัติ ${pend.length} งาน · เก่าสุดค้าง ${esc(ageText(oldest))}</span>
-    <button type="button" class="as-cta" id="actionStripBtn">ดูรายการ</button>`;
-}
-
-// Plain-Thai restatement of the active filters, so the scope is never ambiguous.
-function renderScopeLine(closed){
-  const el = document.getElementById('scopeLine');
-  if (!el) return;
-  const depts = deptFilter==='ALL' ? deptKeysFor(whFilter) : [deptFilter];
-  const dots = depts.map(d=>`<span class="legend-dot" style="background:var(--${d.toLowerCase()})"></span>`).join('');
-  const deptTxt = deptFilter==='ALL' ? 'ทุกฝั่ง' : deptName(deptFilter, whFilter);
-  const whTxt = whFilter==='ALL' ? 'ทุกคลัง' : WH_PLAIN[whFilter];
-  let s = `${dots} กำลังดู · <b>${esc(whTxt)}</b> · <b>${esc(deptTxt)}</b> · <b>${esc(rangeLabel())}</b> · ${closed.length} งาน`;
-  if (searchTerm) s += ` · ค้นหา "${esc(searchTerm)}"`;
-  el.innerHTML = s;
-}
-
 // ---- dashboard: KPI + SVG charts (dependency-free) ----
 
 // Jobs of the previous equal-length window, same scope+search — powers the
@@ -1203,20 +1142,21 @@ function unitTotals(set, weight){
     .sort((a,b)=>b.n-a.n);
 }
 
-// ---- dashboard (one-viewport bento): KPI + stacked hourly/daily columns + dept split + tasks + people + heat ----
-// Model is built from the already-filtered `closed` set; SVG/size-dependent parts are
-// (re)drawn from container sizes by drawDash(), driven by a ResizeObserver so the
-// panels follow the sidebar collapsing. Grow animations run once per data change.
-let dash = null, dashSig = '', dashAnim = false, dashTips = {}, dashRO = null, dashRaf = 0;
-const DASH_WD = ['อา','จ','อ','พ','พฤ','ศ','ส'], DASH_WD_ORDER = [1,2,3,4,5,6,0];
+// ---- dashboard (single landscape screen, mockup v10) ----
+// Model + HTML are built from the already-filtered `closed` set; layout is pure CSS.
+// Entry animation runs only when the filtered data changes.
+let dashSig = '', dashTips = {}, dashTipN = 0;
+const DASH_WD_FULL = ['จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์','อาทิตย์'];
 const fmtH = v => (Math.round(v*10)/10).toLocaleString('en-US');
 const jobMh = j => num((j.details||{}).mins) * Math.max(1, (j.crew||[]).length) / 60;   // man-hours
 const jobHour = j => { const m = /^(\d{1,2})/.exec((j.details||{}).start || ''); return m ? Math.min(23, +m[1]) : null; };
 const isoPlus = (iso, n) => { const d = new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return d.toLocaleDateString('sv-SE'); };
 const shortDate = iso => `${+iso.slice(8,10)}/${+iso.slice(5,7)}`;
 const pad2 = n => String(n).padStart(2,'0');
-const dkSw = (c, tex) => `<b class="dk-sw${tex?' tex':''}" style="background-color:${esc(c)}"></b>`;
 const dkEl = id => document.getElementById(id);
+const sumOf = (a, f) => a.reduce((s,x)=>s+f(x), 0);
+// admin-picked department colours are dark (text contrast); charts use a soft tint of the same hue
+const softFill = c => `color-mix(in srgb, ${esc(c)} 62%, #fff)`;
 
 // period of the current filter (pFrom..pTo) as a day list; "ทั้งหมด" = span of the data
 function dashPeriod(closed){
@@ -1236,307 +1176,175 @@ function dashPeriod(closed){
   return { from, to, days };
 }
 
-function niceScale(max){
-  if (!(max > 0)) return { top:4, step:1 };
-  const raw = max/4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = [1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=raw-1e-9);
-  return { top: Math.ceil(max/step - 1e-9) * step, step };
+function niceStep(max){
+  const raw = max/4, p = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  return [1,2,2.5,5,10].map(x=>x*p).find(x=>x>=raw) || p*10;
 }
+const pctVs = (v, base) => base ? (v>=base?'+':'−') + Math.abs(Math.round((v-base)/base*100)) + '%' : '';
 
-function buildDash(closed){
-  const per = dashPeriod(closed), single = per.days.length === 1;
-  const codes = (deptFilter!=='ALL' ? [deptFilter] : deptKeysFor(whFilter)).slice();
-  closed.forEach(j=>{ if (j.department && !codes.includes(j.department)) codes.push(j.department); });
-  const ci = Object.fromEntries(codes.map((c,i)=>[c,i]));
-  const series = codes.map(c=>({ code:c, name:deptName(c, whFilter), color:deptColor(c, whFilter) }));
-
-  let hMin = 8, hMax = 17;
-  closed.forEach(j=>{ const h = jobHour(j); if (h!=null){ hMin = Math.min(hMin, h); hMax = Math.max(hMax, h); } });
-  const hours = []; for (let h = hMin; h <= hMax; h++) hours.push(h);
-
-  // main chart columns
-  const blank = () => codes.map(()=>0);
-  let cols, colOf;
-  if (single){
-    cols = hours.map(h=>({ label:pad2(h), title:`${pad2(h)}:00–${pad2(h)}:59`, vals:blank(), total:0, hour:h }));
-    colOf = j => { const h = jobHour(j); return h==null ? -1 : h - hMin; };
-  } else {
-    const n = per.days.length, step = n <= 31 ? 1 : n <= 217 ? 7 : 30, dayCol = {};
-    cols = [];
-    for (let i = 0; i < n; i += step){
-      const f = per.days[i], t = per.days[Math.min(n-1, i+step-1)];
-      per.days.slice(i, i+step).forEach(d=>{ dayCol[d] = cols.length; });
-      cols.push({ label:shortDate(f), title: step===1 ? fmtThaiDate(f) : fmtThaiDate(f)+' – '+fmtThaiDate(t), vals:blank(), total:0 });
-    }
-    colOf = j => { const c = dayCol[(j.details||{}).date]; return c==null ? -1 : c; };
-  }
-
-  // sparkline buckets: per hour (one day) / per day (<=12 days) / ~8 equal chunks
-  let nb, spOf;
-  if (single){ nb = hours.length; spOf = colOf; }
-  else {
-    const n = per.days.length, sz = n <= 12 ? 1 : Math.ceil(n/8), dayB = {};
-    per.days.forEach((d,i)=>{ dayB[d] = Math.floor(i/sz); });
-    nb = Math.ceil(n/sz);
-    spOf = j => { const b = dayB[(j.details||{}).date]; return b==null ? -1 : b; };
-  }
-  const sp = { mh:Array(nb).fill(0), jobs:Array(nb).fill(0), min:Array(nb).fill(0), minN:Array(nb).fill(0),
-               ppl:Array.from({length:nb}, ()=>new Set()) };
-
-  let totalMh = 0;
-  const deptAB = codes.map(()=>({ A:0, B:0 }));
-  const tasks = new Map(), ppl = new Map(), heat = {}, wdSeen = new Set();
-  closed.forEach(j=>{
-    const d = j.details || {}, mh = jobMh(j), crew = (j.crew||[]).filter(Boolean), k = ci[j.department];
-    totalMh += mh;
-    const c = colOf(j);
-    if (c >= 0 && k != null){ cols[c].vals[k] += mh; cols[c].total += mh; }
-    if (k != null) deptAB[k][j.warehouse==='B' ? 'B' : 'A'] += mh;
-    const b = spOf(j);
-    if (b >= 0){
-      sp.mh[b] += mh; sp.jobs[b]++;
-      if (d.mins != null){ sp.min[b] += num(d.mins); sp.minN[b]++; }
-      crew.forEach(n=>sp.ppl[b].add(n));
-    }
-    const t = taskById(j.task_id), label = t ? t.label : (j.task_id || 'ไม่ทราบ');
-    const te = tasks.get(label) || { label, h:0, dept:j.department, wh:j.warehouse };
-    te.h += mh; tasks.set(label, te);
-    const ph = num(d.mins) / 60;
-    crew.forEach(n=>{
-      const p = ppl.get(n) || { name:n, h:0, by:{}, wh:j.warehouse };
-      p.h += ph; p.by[j.department] = (p.by[j.department]||0) + ph; ppl.set(n, p);
-    });
-    const h = jobHour(j);
-    if (h != null && d.date){
-      const wd = new Date(d.date+'T00:00:00').getDay();
-      heat[wd+'|'+h] = (heat[wd+'|'+h]||0) + mh; wdSeen.add(wd);
-    }
-  });
-
-  // dashed "เฉลี่ย 7 วัน": average man-hours per hour over the 7 days before the viewed day
-  let avg = null;
-  if (single){
-    const a0 = isoPlus(per.from, -7), a1 = isoPlus(per.from, -1), sum = hours.map(()=>0);
-    let any = false;
-    jobs.forEach(j=>{
-      const d = (j.details||{}).date;
-      if (!d || d < a0 || d > a1 || !matchScope(j) || !matchSearch(j)) return;
-      any = true;
-      const h = jobHour(j); if (h != null && h >= hMin && h <= hMax) sum[h-hMin] += jobMh(j);
-    });
-    if (any) avg = sum.map(v=>v/7);
-  }
-
-  // KPI cards
-  const prev = prevPeriodJobs();
-  const avgOf = set => { const w = set.filter(j=>j.details && j.details.mins!=null); return w.length ? Math.round(w.reduce((s,j)=>s+num(j.details.mins),0)/w.length) : 0; };
-  const avgM = avgOf(closed), pplN = peopleCount(closed);
-  const kpis = [
-    { lab:'ชั่วโมงคน', val:fmtH(totalMh), hero:true, spark:sp.mh,
-      chip:deltaChip(totalMh, prev ? prev.reduce((s,j)=>s+jobMh(j),0) : null) },
-    { lab:'งานทั้งหมด', val:String(closed.length), spark:sp.jobs, chip:deltaChip(closed.length, prev ? prev.length : null) },
-    { lab:'เฉลี่ย นาที/งาน', val:String(avgM), spark:sp.min.map((m,i)=>sp.minN[i] ? m/sp.minN[i] : 0),
-      chip:deltaChip(avgM, prev ? avgOf(prev) : null, true) },
-    { lab:'คนทำงาน', val:String(pplN), spark:sp.ppl.map(s=>s.size), chip:deltaChip(pplN, prev ? peopleCount(prev) : null) },
-  ];
-
-  const taskRows = [...tasks.values()].sort((a,b)=>b.h-a.h).slice(0,6).map(t=>({
-    label:t.label, h:t.h, color:deptColor(t.dept, t.wh), dept:deptName(t.dept, t.wh) }));
-  const pplRows = [...ppl.values()].sort((a,b)=>b.h-a.h).slice(0,6).map(p=>{
-    const top = Object.keys(p.by).sort((x,y)=>p.by[y]-p.by[x])[0];
-    return { name:p.name, h:p.h, dept:top ? deptName(top, p.wh) : '' };
-  });
-  const wds = DASH_WD_ORDER.filter(w=>wdSeen.has(w));
-  const heatWds = wds.length ? wds : [1,2,3,4,5];
-  const sig = [per.from, per.to, whFilter, deptFilter, searchTerm, closed.length, Math.round(totalMh*100)].join('|');
-  return { per, single, series, cols, avg, hours, hMin, kpis, deptAB, totalMh, taskRows, pplRows, heat, heatWds, sig };
+// registers a tooltip and returns the attribute that points at it
+function tipAttr(title, rows, foot){
+  const key = 't' + (dashTipN++);
+  dashTips[key] = `<div class="tt-h">${esc(title)}</div>`
+    + rows.map(([n,v,c])=>`<div class="tt-r">${c?`<i style="background:${c}"></i>`:''}<span>${esc(n)}</span><b>${esc(v)}</b></div>`).join('')
+    + (foot ? `<small>${esc(foot)}</small>` : '');
+  return `data-tip="${key}"`;
+}
+function spark(v){
+  const m = Math.max(1, ...v), n = Math.max(1, v.length-1);
+  const pts = v.map((x,i)=>`${i*100/n},${28 - x/m*25}`).join(' ');
+  return `<svg class="sp" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><polygon fill="currentColor" opacity=".12" points="0,30 ${pts} ${v.length>1?100:0},30"/><polyline fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" points="${pts}"/></svg>`;
 }
 
 function renderDash(closed){
-  dash = buildDash(closed);
-  if (dash.sig !== dashSig){ dashSig = dash.sig; dashAnim = true; }
-  dashTips = {};
-  const D = dash, tips = dashTips;
+  const J = closed, per = dashPeriod(J), single = per.days.length === 1;
+  const prev = prevPeriodJobs();
+  dashTips = {}; dashTipN = 0;
 
-  // KPI cards
-  dkEl('kpiRow').innerHTML = D.kpis.map((k,i)=>`
-    <div class="dk-kpi${k.hero?' hero':''}">
-      <div class="l">${esc(k.lab)}</div>
-      <div class="v num">${esc(k.val)}</div>${k.chip || '<span></span>'}
-      <svg class="dk-spark" data-i="${i}" aria-hidden="true"></svg>
-    </div>`).join('');
+  // columns: hours of one day, else days / weeks / 30-day blocks
+  let hMin = 8, hMax = 17;
+  // heatmap source: one day cannot show a weekly pattern, so it uses the 7 days ending that day
+  const HJ = single ? jobs.filter(j=>{ const d=(j.details||{}).date; return d && d>=isoPlus(per.from,-6) && d<=per.from && matchScope(j) && matchSearch(j); }) : J;
+  J.concat(HJ).forEach(j=>{ const h = jobHour(j); if (h!=null){ hMin = Math.min(hMin,h); hMax = Math.max(hMax,h); } });
+  const hours = []; for (let h = hMin; h <= hMax; h++) hours.push(h);
+  let buckets;
+  if (single){
+    buckets = hours.map(h=>({ label:pad2(h)+':00', short:pad2(h), list:J.filter(j=>jobHour(j)===h) }));
+  } else {
+    const n = per.days.length, step = n <= 31 ? 1 : n <= 217 ? 7 : 30;
+    buckets = [];
+    for (let i = 0; i < n; i += step){
+      const days = per.days.slice(i, i+step), set = new Set(days), a = days[0], b = days[days.length-1];
+      buckets.push({ label: step===1 ? shortDate(a) : shortDate(a)+'–'+shortDate(b), short:shortDate(a), list:J.filter(j=>set.has((j.details||{}).date)) });
+    }
+  }
+  const unit = single ? 'ชั่วโมง' : per.days.length <= 31 ? 'วัน' : per.days.length <= 217 ? 'สัปดาห์' : '30 วัน';
+  const tot = buckets.map(b=>sumOf(b.list, jobMh)), total = sumOf(J, jobMh);
 
-  // trend header: title + legend
-  dkEl('dkTrendTitle').textContent = D.single ? 'ชั่วโมงคนรายชั่วโมง'
-    : (D.cols.length < D.per.days.length ? 'ชั่วโมงคนรายสัปดาห์' : 'ชั่วโมงคนรายวัน');
-  dkEl('dkLegend').innerHTML = D.series.map(s=>`<span>${dkSw(s.color)}${esc(s.name)}</span>`).join('')
-    + (D.avg ? `<span><b style="width:14px;height:0;border-top:2px dashed var(--ink-2);border-radius:0"></b>เฉลี่ย 7 วัน</span>` : '');
+  // average line: one day = per-hour average of the 7 days before; otherwise per column of this range
+  let avg = total / (buckets.length || 1), avgName = 'เฉลี่ยช่วงนี้';
+  if (single){
+    const a0 = isoPlus(per.from,-7), a1 = isoPlus(per.from,-1);
+    const before = jobs.filter(j=>{ const d=(j.details||{}).date; return d && d>=a0 && d<=a1 && matchScope(j) && matchSearch(j); });
+    avg = sumOf(before, jobMh) / 7 / hours.length; avgName = 'เฉลี่ย 7 วัน';
+  }
 
-  // dept split: A solid / B striped (single solid bar when one warehouse is filtered)
-  const both = whFilter === 'ALL';
-  dkEl('dkDeptSub').textContent = both ? 'คลัง A / B' : (WH_PLAIN[whFilter] || whFilter);
-  dkEl('dkDept').innerHTML = D.series.length
-    ? D.series.map((s,i)=>{
-        const a = D.deptAB[i].A, b = D.deptAB[i].B, t = a + b;
-        let track, under, tip;
-        if (both){
-          track = `<div class="dk-track">${a>0?`<span style="width:calc(${a/t*100}% - 1px);background-color:${esc(s.color)}"></span>`:''}`
-                + `${b>0?`<span class="b" style="width:calc(${b/t*100}% - 1px);background-color:${esc(s.color)}"></span>`:''}</div>`;
-          under = `<span>A ${fmtH(a)}</span><span>B ${fmtH(b)}</span>`;
-          tip = `<div class="tt-h">${esc(s.name)}</div>`
-            + `<div class="tt-r">${dkSw(s.color)}คลัง A<span class="num">${fmtH(a)} ชม. · ${t?Math.round(a/t*100):0}%</span></div>`
-            + `<div class="tt-r">${dkSw(s.color,true)}คลัง B<span class="num">${fmtH(b)} ชม. · ${t?Math.round(b/t*100):0}%</span></div>`;
-        } else {
-          const share = D.totalMh ? t/D.totalMh*100 : 0;
-          track = `<div class="dk-track" style="background:var(--surface-2);border-radius:7px"><span style="width:${share}%;background-color:${esc(s.color)}"></span></div>`;
-          under = `<span>${Math.round(share)}% ของทั้งหมด</span><span></span>`;
-          tip = `<div class="tt-h">${esc(s.name)}</div><div class="tt-r">${dkSw(s.color)}${esc(WH_PLAIN[whFilter]||whFilter)}<span class="num">${fmtH(t)} ชม. · ${Math.round(share)}%</span></div>`;
-        }
-        tips['d'+i] = tip;
-        return `<div class="dk-drow" data-tip="d${i}"><span class="dk-dk">${dkSw(s.color)}<span>${esc(s.name)}</span></span>${track}`
-          + `<span class="num dk-dv">${fmtH(t)}<small> ชม.</small></span><span class="dk-ab">${under}</span></div>`;
+  const sig = [per.from, per.to, whFilter, deptFilter, searchTerm, J.length, Math.round(total*100)].join('|');
+  const anim = sig !== dashSig ? ' anim' : ''; dashSig = sig;
+
+  // KPI
+  const delta = (cur, p, invert) => {
+    if (!p) return '<span class="delta">ไม่มีช่วงเทียบ</span>';
+    const q = Math.round((cur-p)/p*100);
+    return `<span class="delta${(invert?q>0:q<0)?' dn':''}">${q>0?'▲':q<0?'▼':''} ${Math.abs(q)}% จากช่วงก่อน</span>`;
+  };
+  const avgMin = l => { const w = l.filter(j=>j.details && j.details.mins!=null); return w.length ? sumOf(w, j=>num(j.details.mins))/w.length : 0; };
+  const kpi = (lab, v, dl, series, u) => `<section class="card" tabindex="0" ${series.length ? tipAttr(lab+' ราย'+unit, [['สูงสุด',fmtH(Math.max(...series))+' '+u],['ต่ำสุด',fmtH(Math.min(...series))+' '+u],['ล่าสุด',fmtH(series[series.length-1])+' '+u]]) : ''}><div class="mute">${lab}</div><div class="big">${v}</div><div>${dl}</div>${spark(series)}</section>`;
+  const kp = `<div class="kp">`
+    + kpi('ชั่วโมงคนรวม', fmtH(total), delta(total, prev && sumOf(prev, jobMh)), tot, 'ชม.คน')
+    + kpi('งานทั้งหมด', J.length, delta(J.length, prev && prev.length), buckets.map(b=>b.list.length), 'งาน')
+    + kpi('เฉลี่ย นาที/งาน', Math.round(avgMin(J)), delta(avgMin(J), prev && avgMin(prev), true), buckets.map(b=>avgMin(b.list)), 'นาที')
+    + kpi('คนทำงาน', peopleCount(J), delta(peopleCount(J), prev && peopleCount(prev)), buckets.map(b=>peopleCount(b.list)), 'คน')
+    + `</div>`;
+
+  const none = '<div class="none"><b>ยังไม่มีข้อมูลในช่วงนี้</b><span class="mute">ลองเปลี่ยนช่วงเวลาหรือตัวกรอง</span><button type="button" class="btn-sm" data-clear-filters>ล้างตัวกรอง</button></div>';
+  const box = (cls, title, insight, body) => `<section class="card ${cls}"><header><h2>${title}</h2><span class="insight">${J.length?insight:''}</span></header>${J.length?body:none}</section>`;
+
+  const codes = [...new Set(J.map(j=>j.department).filter(Boolean))].sort();
+  const nameOf = c => deptName(c, whFilter), fill = c => softFill(deptColor(c, whFilter));
+
+  // trend: stacked columns with axis
+  const peakV = Math.max(0, ...tot), peak = tot.indexOf(peakV);
+  const ceil = Math.max(1, peakV, avg) * 1.1, st = niceStep(ceil), ticks = Math.ceil(ceil/st), top = st*ticks;
+  const every = Math.max(1, Math.ceil(buckets.length/10)), allLabels = buckets.length <= 16;
+  const idx = Array.from({length:ticks+1}, (_,i)=>i);
+  const trend = `<div class="leg">${codes.map(c=>`<span><i class="sw" style="background:${fill(c)}"></i>${esc(nameOf(c))}</span>`).join('')}<span><i class="dash-k"></i>${avgName} ${fmtH(avg)} ชม./${unit}</span></div>`
+    + `<div class="chart"><div class="yax"><small>ชม.คน</small>${idx.map(i=>`<span style="bottom:${i/ticks*100}%">${fmtH(i*st)}</span>`).join('')}</div>`
+    + `<div class="plot">${idx.map(i=>`<hr style="bottom:${i/ticks*100}%">`).join('')}<div class="cols">`
+    + buckets.map((b,x)=>{
+        const v = tot[x];
+        const parts = codes.map(c=>[c, sumOf(b.list.filter(j=>j.department===c), jobMh)]).filter(q=>q[1]>0);
+        const rows = v ? parts.map(([c,n])=>[nameOf(c), fmtH(n)+' ชม. ('+Math.round(n/v*100)+'%)', fill(c)]) : [['ไม่มีงานบันทึก','–']];
+        return `<div class="col${v && x===peak?' peak':''}" tabindex="0" aria-label="${esc(b.label)} ${fmtH(v)} ชั่วโมงคน" ${tipAttr(b.label+' · '+fmtH(v)+' ชม.คน', rows, avg ? pctVs(v,avg)+' เทียบ'+avgName+' ('+fmtH(avg)+')' : '')}>`
+          + `<div class="stack" style="height:${v/top*100}%">${v && (allLabels || x===peak) ? `<em>${fmtH(v)}</em>` : ''}${parts.map(([c,n])=>`<i style="height:${n/v*100}%;background:${fill(c)}"></i>`).join('')}</div>${v || !allLabels ? '' : '<u>ไม่มีงาน</u>'}</div>`;
       }).join('')
-      + (both ? `<div class="dk-legend"><span><b class="dk-sw" style="background:var(--ink-2)"></b>คลัง A (ทึบ)</span><span><b class="dk-sw tex" style="background-color:var(--ink-2)"></b>คลัง B (ลาย)</span></div>` : '')
-    : '<p class="c-empty">ยังไม่มีข้อมูล</p>';
+    + `</div><div class="avg" style="bottom:${avg/top*100}%"><span>${fmtH(avg)}</span></div></div></div>`
+    + `<div class="xl">${buckets.map((b,x)=>`<span class="${x===peak?'pk':''}">${x===peak || (x%every===0 && Math.abs(x-peak)>=every) ? esc(b.short) : ''}</span>`).join('')}</div>`;
+  const trendNote = peakV ? `สูงสุด ${esc(buckets[peak].label)} · ${fmtH(peakV)} ชม.${avg ? ` (${pctVs(peakV,avg)} จาก${avgName})` : ''}` : '';
 
-  // leaderboard
-  const pmax = D.pplRows.length ? D.pplRows[0].h || 1 : 1;
-  dkEl('dkLb').innerHTML = D.pplRows.length
-    ? D.pplRows.map((p,i)=>`<div class="dk-lr"><span class="dk-rk">${i+1}</span>`
-        + `<span class="dk-nm">${esc(p.name)} <small>${esc(p.dept)}</small></span><span class="dk-lv num">${fmtH(p.h)}</span>`
-        + `<div class="dk-lbar"><i style="width:${Math.max(2, p.h/pmax*100)}%"></i></div></div>`).join('')
-    : '<p class="c-empty">ยังไม่มีข้อมูล</p>';
+  // department share
+  const dl = codes.map(c=>{ const l = J.filter(j=>j.department===c);
+    return { c, v:sumOf(l,jobMh), a:sumOf(l.filter(j=>j.warehouse!=='B'),jobMh), b:sumOf(l.filter(j=>j.warehouse==='B'),jobMh), n:l.length }; }).sort((x,y)=>y.v-x.v);
+  const share = v => Math.round(v/(total||1)*100);
+  const dept = `<div class="rows">${dl.map(q=>`<div class="drow" tabindex="0" ${tipAttr(nameOf(q.c), [['ชั่วโมงคน',fmtH(q.v)+' ชม.'],['สัดส่วน',share(q.v)+'%'],['คลัง A',fmtH(q.a)+' ชม.'],['คลัง B',fmtH(q.b)+' ชม.'],['จำนวนงาน',q.n+' งาน']])}>`
+    + `<div class="line"><b>${esc(nameOf(q.c))}</b><span><strong>${share(q.v)}%</strong> <span class="mute">${fmtH(q.v)} ชม.</span></span></div>`
+    + `<div class="hbar"><i style="width:${q.a/(total||1)*100}%;background:${fill(q.c)}"></i><i style="width:${q.b/(total||1)*100}%;background:${fill(q.c)};opacity:.5"></i></div>`
+    + `<div class="mute ab">คลัง A ${fmtH(q.a)} · คลัง B ${fmtH(q.b)}</div></div>`).join('')}</div>`
+    + `<div class="key mute"><i></i>สีเข้ม = คลัง A <i style="opacity:.5"></i>สีจาง = คลัง B</div>`;
 
-  // heat grid: weekday x hour, man-hours, 5-step scale
-  const R = D.heatWds.length, nh = D.hours.length;
-  let hmax = 0; Object.keys(D.heat).forEach(k=>{ if (D.heat[k] > hmax) hmax = D.heat[k]; });
-  let hh = '<span></span>' + D.hours.map(h=>`<span class="h">${pad2(h)}</span>`).join('');
-  D.heatWds.forEach((wd,r)=>{
-    hh += `<span class="h">${DASH_WD[wd]}</span>`;
-    D.hours.forEach((h,c)=>{
-      const v = D.heat[wd+'|'+h] || 0, lv = v > 0 ? Math.max(1, Math.ceil(v/hmax*4 - 1e-9)) : 0;
-      tips[`h${r}-${c}`] = `<div class="tt-h">${DASH_WD[wd]} ${pad2(h)}:00</div><div class="tt-r">ชั่วโมงคน<span class="num">${fmtH(v)}</span></div>`;
-      hh += `<div class="cell" style="background:var(--heat-${lv})" data-tip="h${r}-${c}"></div>`;
+  // rankings: tasks by man-hours, people by their own hours
+  const tm = new Map(), pm = new Map();
+  J.forEach(j=>{
+    const t = taskById(j.task_id), label = t ? t.label : (j.task_id || 'ไม่ทราบ');
+    const te = tm.get(label) || { name:label, v:0, n:0, c:j.department }; te.v += jobMh(j); te.n++; tm.set(label, te);
+    const h = num((j.details||{}).mins)/60;
+    (j.crew||[]).filter(Boolean).forEach(n=>{
+      const p = pm.get(n) || { name:n, v:0, n:0, by:{} }; p.v += h; p.n++;
+      p.by[j.department] = (p.by[j.department]||0) + h; pm.set(n, p);
     });
   });
-  const heatEl = dkEl('dkHeat');
-  heatEl.style.gridTemplateColumns = `28px repeat(${nh}, minmax(0,1fr))`;
-  heatEl.style.gridTemplateRows = `16px repeat(${R}, minmax(0,1fr))`;
-  heatEl.innerHTML = hh;
+  pm.forEach(p=>{ p.c = Object.keys(p.by).sort((x,y)=>p.by[y]-p.by[x])[0]; });
+  const byV = m => [...m.values()].sort((x,y)=>y.v-x.v);
+  const rank = (m, withShare) => {
+    const l = byV(m).slice(0,5), mean = sumOf([...m.values()], q=>q.v)/(m.size||1), max = (l[0] && l[0].v) || 1;
+    return `<div class="rows">${l.map((q,i)=>`<div class="rw${i?'':' first'}" tabindex="0" ${tipAttr(q.name, [['แผนก',nameOf(q.c),fill(q.c)],['ชั่วโมง',fmtH(q.v)+' ชม.'],['จำนวนงาน',q.n+' งาน'], ...(withShare?[['สัดส่วนของทั้งหมด',share(q.v)+'%']]:[])], pctVs(q.v,mean)+' เทียบค่าเฉลี่ย ('+fmtH(mean)+' ชม.)')}>`
+      + `<span class="no">${i+1}</span><span class="nm"><i class="sw" style="background:${fill(q.c)}"></i>${esc(q.name)}</span>`
+      + `<span class="hbar"><i style="width:${q.v/max*100}%;background:${fill(q.c)}"></i></span><b class="num">${fmtH(q.v)} <small>ชม.</small></b></div>`).join('')}</div>`;
+  };
+  const ft = byV(tm)[0], fp = byV(pm)[0];
 
-  if (!dashRO && window.ResizeObserver){
-    dashRO = new ResizeObserver(()=>{ cancelAnimationFrame(dashRaf); dashRaf = requestAnimationFrame(drawDash); });
-    dashRO.observe(dkEl('view-dashboard'));
-  }
-  drawDash();
-}
-
-function drawDash(){
-  if (!dash || activeView !== 'dashboard') return;
-  const box = dkEl('dkTrend');
-  if (!box || !box.clientWidth || !box.clientHeight) return;   // hidden / not laid out yet
-  const anim = dashAnim;
-  drawSparks(); drawTrend(anim); drawTasks(anim);
-  dashAnim = false;
-}
-
-function drawSparks(){
-  document.querySelectorAll('#kpiRow .dk-spark').forEach(s=>{
-    const w = s.clientWidth, h = s.clientHeight, v = dash.kpis[+s.dataset.i].spark;
-    if (!w || !h || v.length < 2){ s.innerHTML = ''; return; }
-    const mn = Math.min(...v), mx = Math.max(...v);
-    const p = v.map((y,i)=>[2 + i/(v.length-1)*(w-8), h - 4 - (y-mn)/(mx-mn||1)*(h-8)]);
-    const hero = !!s.closest('.hero'), c = hero ? 'var(--signal)' : 'var(--accent)', e = p[p.length-1];
-    s.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    s.innerHTML = `<path d="M${p.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join('L')}" fill="none" style="stroke:${c}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`
-      + `<circle cx="${e[0].toFixed(1)}" cy="${e[1].toFixed(1)}" r="3.5" style="fill:${c};stroke:${hero?'var(--night)':'var(--surface)'}" stroke-width="2"/>`;
+  // heatmap table: weekday x start hour, man-hours, with row / column / grand totals
+  const M = DASH_WD_FULL.map(()=>hours.map(()=>0));
+  HJ.forEach(j=>{
+    const d = (j.details||{}).date, h = jobHour(j);
+    if (!d || h==null) return;
+    M[(new Date(d+'T00:00:00').getDay()+6)%7][h-hMin] += jobMh(j);
   });
+  const hmax = Math.max(0, ...M.flat()), rowT = M.map(r=>sumOf(r, v=>v)), colT = hours.map((_,c)=>sumOf(M, r=>r[c])), grand = sumOf(rowT, v=>v);
+  const nf = v => v ? (v < 10 ? String(Math.round(v*10)/10) : Math.round(v).toLocaleString('en-US')) : '–';
+  const lv = v => v ? Math.min(5, Math.max(1, Math.ceil(v/hmax*5 - 1e-9))) : 0;
+  const isPk = v => hmax > 0 && hmax - v < 1e-9;
+  const pr = M.findIndex(r=>r.some(isPk)), pc = pr < 0 ? -1 : M[pr].findIndex(isPk);
+  const heat = `<div class="hm-wrap"><table class="hm"><thead><tr><th scope="col">วัน / เวลา</th>${hours.map(h=>`<th scope="col">${h}:00</th>`).join('')}<th scope="col" class="tot">รวม</th></tr></thead><tbody>`
+    + DASH_WD_FULL.map((n,r)=>`<tr><th scope="row">${n}</th>${M[r].map((v,c)=>`<td class="l${lv(v)}${isPk(v)?' pk':''}" data-v="${v}" ${tipAttr(n+' '+hours[c]+':00–'+hours[c]+':59', [['ชั่วโมงคน', v?fmtH(v)+' ชม.คน':'ไม่มีงาน']], v ? Math.round(v/hmax*100)+'% ของช่องสูงสุด'+(isPk(v)?' · ช่องสูงสุด':'') : '')}>${nf(v)}</td>`).join('')}<td class="tot" data-row="${rowT[r]}">${nf(rowT[r])}</td></tr>`).join('')
+    + `</tbody><tfoot><tr><th scope="row">รวม</th>${colT.map(v=>`<td class="tot" data-col="${v}">${nf(v)}</td>`).join('')}<td class="tot all" data-all="${grand}">${nf(grand)}</td></tr></tfoot></table></div>`
+    + `<div class="scale"><b>ชม.คน</b><span><i class="l0"></i>– ไม่มี</span>${hmax ? [1,2,3,4,5].map(k=>`<span><i class="l${k}"></i>${k===1?'>0':'>'+fmtH(hmax*(k-1)/5)}–${fmtH(hmax*k/5)}</span>`).join('') : ''}<span><i class="pk"></i>สูงสุด</span>${single?'<span>· ข้อมูล 7 วันล่าสุด</span>':''}</div>`;
+  const heatNote = pr >= 0 ? `หนาแน่นสุด ${DASH_WD_FULL[pr]} ${hours[pc]}:00 · ${fmtH(hmax)} ชม.คน` : '';
+
+  dkEl('dkRoot').className = 'dash' + anim;
+  dkEl('dkRoot').innerHTML = kp
+    + box('tr', `ชั่วโมงคนราย${unit}`, trendNote, trend)
+    + box('dp', 'สัดส่วนแผนก', dl[0] ? `${esc(nameOf(dl[0].c))} มากสุด ${share(dl[0].v)}%` : '', dept)
+    + box('tk', 'ชนิดงานยอดนิยม', ft ? `อันดับ 1 กินแรงงาน ${share(ft.v)}%` : '', rank(tm, true))
+    + box('rk', 'ผลงานสูงสุด', fp ? `${esc(fp.name)} ${fmtH(fp.v)} ชม.` : '', rank(pm, false))
+    + box('ht', 'ความหนาแน่นตามเวลา', heatNote, heat);
 }
 
-function drawTrend(anim){
-  const box = dkEl('dkTrend'), W = box.clientWidth, H = box.clientHeight, D = dash, n = D.cols.length;
-  const L = 30, R = W - 4, T = 18, B = 18, cw = R - L, ch = H - B - T;
-  if (cw < 20 || ch < 20){ box.innerHTML = ''; return; }
-  const peak = Math.max(0, ...D.cols.map(c=>c.total), ...(D.avg || [0]));
-  const { top, step } = niceScale(peak);
-  const Y = v => T + ch - v/top*ch, slot = cw/n, bw = Math.max(3, Math.min(34, slot*.56));
-  const nowIdx = D.single && D.per.from === todayISO() ? nowBkk().getHours() - D.hMin : -1;
-  const lblEvery = Math.max(1, Math.ceil(30/slot));
-  let g = '', cs = '', hits = '';
-  for (let v = 0; v <= top + 1e-9; v += step){
-    const y = Y(v);
-    g += `<line x1="${L}" x2="${R}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" style="stroke:var(${v ? '--line' : '--ink-3'})"/>`
-      + `<text class="dk-ax" x="${L-6}" y="${(y+4).toFixed(1)}" text-anchor="end">${+v.toFixed(1)}</text>`;
-  }
-  let maxI = -1, maxV = 0;
-  D.cols.forEach((c,i)=>{ if (c.total > maxV){ maxV = c.total; maxI = i; } });
-  D.cols.forEach((col,i)=>{
-    const cx = L + slot*(i+.5), isNow = i === nowIdx;
-    if (i % lblEvery === 0) cs += `<text class="dk-ax${isNow?' now':''}" x="${cx.toFixed(1)}" y="${H-4}" text-anchor="middle">${esc(col.label)}</text>`;
-    if (col.total > 0){
-      let base = 0; const last = col.vals.map(v=>v>0).lastIndexOf(true);
-      col.vals.forEach((v,si)=>{
-        if (!(v > 0)) return;
-        const y1 = Y(base+v), hgt = Math.max(1, Y(base) - y1 - (base ? 2 : 0)), x = cx - bw/2, rr = Math.min(4, hgt, bw/2);
-        const d = si === last
-          ? `M${x},${y1+hgt}V${y1+rr}Q${x},${y1} ${x+rr},${y1}H${x+bw-rr}Q${x+bw},${y1} ${x+bw},${y1+rr}V${y1+hgt}Z`
-          : `M${x},${y1}h${bw}v${hgt}h${-bw}Z`;
-        cs += `<path d="${d}" fill="${esc(D.series[si].color)}"${anim ? ` class="dk-g" style="transform-origin:0 ${T+ch}px;animation-delay:${(i*.4/n).toFixed(2)}s"` : ''}/>`;
-        base += v;
-      });
-    } else cs += `<rect x="${(cx-bw/2).toFixed(1)}" y="${T+ch-3}" width="${bw}" height="2" rx="1" style="fill:var(--line)"/>`;
-    let tip = `<div class="tt-h">${esc(col.title)}${isNow?' · กำลังเดิน':''}</div>`;
-    tip += col.total
-      ? col.vals.map((v,si)=>v>0 ? `<div class="tt-r">${dkSw(D.series[si].color)}${esc(D.series[si].name)}<span class="num">${fmtH(v)}</span></div>` : '').reverse().join('')
-        + `<div class="tt-r tt-t">รวม<span class="num">${fmtH(col.total)} ชม.</span></div>`
-      : '<div class="tt-r">ยังไม่มีงาน</div>';
-    if (D.avg) tip += `<div class="tt-r tt-m">เฉลี่ย 7 วัน<span class="num">${fmtH(D.avg[i])}</span></div>`;
-    dashTips['c'+i] = tip;
-    hits += `<rect x="${(L+slot*i).toFixed(1)}" y="${T}" width="${slot.toFixed(1)}" height="${ch}" fill="transparent" data-tip="c${i}" data-gx="${(L+slot*i).toFixed(1)}"/>`;
-  });
-  let extra = '';
-  if (D.avg) extra += `<path d="M${D.avg.map((v,i)=>(L+slot*(i+.5)).toFixed(1)+','+Y(v).toFixed(1)).join('L')}" fill="none" style="stroke:var(--ink-2)" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round" stroke-linejoin="round"/>`;
-  if (maxI >= 0) extra += `<text class="dk-tot" x="${(L+slot*(maxI+.5)).toFixed(1)}" y="${(Y(maxV)-6).toFixed(1)}" text-anchor="middle">${fmtH(maxV)}</text>`;
-  if (!D.totalMh) extra += `<text class="dk-empty" x="${W/2}" y="${H/2}" text-anchor="middle">ยังไม่มีงานในช่วงนี้</text>`;
-  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(dkEl('dkTrendTitle').textContent)} รวม ${fmtH(D.totalMh)} ชั่วโมงคน">${g}`
-    + `<rect id="dkGuide" class="dk-guide" y="${T}" width="${slot.toFixed(1)}" height="${ch}" rx="6" style="fill:var(--ink);fill-opacity:.05"/>${cs}${extra}${hits}</svg>`;
-}
-
-function drawTasks(anim){
-  const box = dkEl('dkTasks'), W = box.clientWidth, rows = dash.taskRows;
-  if (!W) return;
-  if (!rows.length){ box.innerHTML = '<p class="c-empty">ยังไม่มีข้อมูล</p>'; return; }
-  const stack = W < 360, max = rows[0].h || 1, tot = dash.totalMh || 1;
-  box.innerHTML = '<div class="dk-tasks">' + rows.map((r,i)=>{
-    dashTips['t'+i] = `<div class="tt-h">${esc(r.label)}</div><div class="tt-r">${dkSw(r.color)}${esc(r.dept)}<span class="num">${fmtH(r.h)} ชม.คน</span></div>`
-      + `<div class="tt-r tt-m">สัดส่วน<span class="num">${Math.round(r.h/tot*100)}%</span></div>`;
-    return `<div class="dk-trow${stack?' stack':''}" data-tip="t${i}"><span class="dk-tl" title="${esc(r.label)}">${esc(r.label)}</span>`
-      + `<div class="dk-tbar"><i${anim ? ` class="dk-gx" style="animation-delay:${(i*.06).toFixed(2)}s;` : ' style="'}width:${Math.max(2, r.h/max*100).toFixed(1)}%;background:${esc(r.color)}"></i></div>`
-      + `<span class="dk-tv num">${fmtH(r.h)}</span></div>`;
-  }).join('') + '</div>';
-}
-
-// one shared tooltip + column guide, delegated
-document.addEventListener('mousemove', e=>{
+// one shared tooltip, delegated (mouse + keyboard focus)
+function dashTipShow(target, x, y){
   const tip = dkEl('dkTip'); if (!tip) return;
-  const t = e.target.closest ? e.target.closest('#view-dashboard [data-tip]') : null;
-  const guide = dkEl('dkGuide');
-  if (!t || !dashTips[t.dataset.tip]){
-    if (!tip.hidden) tip.hidden = true;
-    if (guide) guide.style.opacity = 0;
-    return;
-  }
-  if (guide){
-    if (t.dataset.gx != null){ guide.setAttribute('x', t.dataset.gx); guide.style.opacity = 1; }
-    else guide.style.opacity = 0;
-  }
+  const t = target && target.closest ? target.closest('#view-dashboard [data-tip]') : null;
+  if (!t || !dashTips[t.dataset.tip]){ tip.hidden = true; return; }
   tip.innerHTML = dashTips[t.dataset.tip]; tip.hidden = false;
-  const r = tip.getBoundingClientRect();
-  let x = e.clientX + 14, y = e.clientY - r.height - 10;
-  if (x + r.width > innerWidth - 8) x = e.clientX - r.width - 14;
-  if (y < 8) y = e.clientY + 16;
-  tip.style.left = x + 'px'; tip.style.top = y + 'px';
-});
+  const box = t.getBoundingClientRect(), r = tip.getBoundingClientRect();
+  if (x == null){ x = box.left; y = box.top; }
+  let left = x + 14, top = y - r.height - 10;
+  if (left + r.width > innerWidth - 8) left = Math.max(8, x - r.width - 14);
+  if (top < 8) top = y + 16;
+  tip.style.left = left + 'px'; tip.style.top = top + 'px';
+}
+document.addEventListener('mousemove', e=>dashTipShow(e.target, e.clientX, e.clientY));
+document.addEventListener('focusin', e=>dashTipShow(e.target));
 document.addEventListener('mouseleave', ()=>{ const tip = dkEl('dkTip'); if (tip) tip.hidden = true; });
 
 // generic horizontal-bar list
@@ -1573,8 +1381,6 @@ function jobRowHTML(j){
     <td class="mono">${esc(formatResult(d,task))}</td>
     <td><span class="status-badge ${esc(status)}">${STATUS_LABEL[status]||esc(status)}</span></td>
     <td>${[
-      canAct ? `<button type="button" class="ic-btn approve" data-approve-job="${esc(j.id)}" aria-label="อนุมัติ" title="อนุมัติ">${IC_OK}</button>` : '',
-      canAct ? `<button type="button" class="ic-btn reject" data-reject-job="${esc(j.id)}" aria-label="ไม่อนุมัติ" title="ไม่อนุมัติ">${IC_NO}</button>` : '',
       isReadOnly() ? '' : `<button type="button" class="ic-btn trash" data-del-job="${esc(j.id)}" aria-label="ลบงาน" title="ลบงาน">${IC_TRASH}</button>`,
     ].filter(Boolean).join('') || '–'}</td>
   </tr>`;
@@ -1922,16 +1728,6 @@ function refocusSort(headSel, attr, key){
   if (th) th.focus();
 }
 
-const TASK_COLS = [
-  { key:'name',   label:'ชื่องาน',       sort:t => t.name || '' },
-  { key:'group',  label:'กลุ่ม',         sort:t => (t.task_group && String(t.task_group).trim()) || 'ทั่วไป' },
-  { key:'wh',     label:'คลัง',          sort:t => t.warehouse || '' },
-  { key:'dept',   label:'ฝั่ง',          sort:t => deptName(t.department, t.warehouse) },
-  { key:'linked', label:'งานที่ผูกอยู่',  sort:null },   // computed count, not on raw row — skip sort
-  { key:'act',    label:'จัดการ',        sort:null },
-];
-const taskSort = { key:'name', dir:'asc' };
-
 // sort fns read the enriched {r, inRange, total} shape built in renderEmployeesTable
 const EMP_COLS = [
   { key:'name',    label:'พนักงาน',                       sort:e => e.r.name || '' },
@@ -1950,33 +1746,13 @@ async function refreshTasksAdmin(){
     taskList = data || [];
   }catch(e){ /* non-critical panel */ }
 }
-function renderTasksAdmin(){
-  const ro = isReadOnly();
-  const cols = ro ? 5 : 6;
-  const tb = document.querySelector('#tasksTable tbody');
-  if (!tb) return;
-  const addBtn = document.getElementById('addTaskOpenBtn'); if (addBtn) addBtn.hidden = ro;
-  renderSortHead(document.getElementById('tasksHead'), ro ? TASK_COLS.slice(0,-1) : TASK_COLS, taskSort, 'task-sort');
-  const sorted = applySort(taskList.filter(t => whFilter==='ALL' || t.warehouse===whFilter), TASK_COLS, taskSort);
-  if (!sorted.length){ tb.innerHTML = `<tr><td colspan="${cols}" class="empty-note">ยังไม่มีชนิดงาน${whFilter!=='ALL'?'ในคลังนี้':''} — หัวหน้างานเพิ่มได้จากแอปมือถือ</td></tr>`; return; }
-  // bucket by warehouse | department | group (rows keep the chosen sort inside a bucket)
-  const buckets = new Map();
-  sorted.forEach(t=>{
-    const k = [t.warehouse||'', t.department||'', taskGroupOf(t)].join('\u0001');
-    if (!buckets.has(k)) buckets.set(k, { wh:t.warehouse||'', dept:t.department||'', grp:taskGroupOf(t), items:[] });
-    buckets.get(k).items.push(t);
-  });
-  const th = (a,b)=>String(a).localeCompare(String(b),'th');
-  const bl = [...buckets.values()].sort((a,b)=> th(a.wh,b.wh) || th(a.dept,b.dept) || th(a.grp,b.grp));
-  tb.innerHTML = bl.map(b=>{
-    const head = `<tr class="tg-row-head"><td colspan="${cols}"><span class="tg-title">${esc(b.grp)}</span>
-      <span class="tg-meta">${esc(WH_PLAIN[b.wh]||b.wh||'–')} · ${esc(deptName(b.dept, b.wh))} · ${b.items.length} งาน</span>
-      ${ro ? '' : `<button type="button" class="mini-btn" data-grp-rename data-wh="${esc(b.wh)}" data-dept="${esc(b.dept)}" data-grp="${esc(b.grp)}">เปลี่ยนชื่อกลุ่ม</button>`}</td></tr>`;
-    return head + b.items.map(t=>taskRowHtml(t, ro)).join('');
-  }).join('');
-}
+// ---------- ชนิดงาน + แผนก: master-detail (mockup v10) ----------
+// The page owns its warehouse / search state; the global filter bar is hidden here.
 const TASK_DEFAULT_GROUP = 'ทั่วไป';
 const taskGroupOf = t => (t.task_group && String(t.task_group).trim()) || TASK_DEFAULT_GROUP;
+const C3 = { wh:'ALL', q:'', sel:null, tab:'jobs', grp:'', tq:'' };
+const c3Key = d => d.warehouse + ':' + d.code;
+const c3Tag = on => `<span class="status-badge ${on?'approved':'rejected'}">${on?'ใช้งาน':'ปิดใช้งาน'}</span>`;
 function taskGroupOptions(t){
   const cur = taskGroupOf(t);
   const set = new Set(taskList.filter(x=>x.warehouse===t.warehouse && x.department===t.department).map(taskGroupOf));
@@ -1985,158 +1761,194 @@ function taskGroupOptions(t){
     .map(g=>`<option value="${esc(g)}"${g===cur?' selected':''}>${esc(g)}</option>`).join('') +
     `<option value="\u0000new">+ กลุ่มใหม่…</option>`;
 }
-function taskRowHtml(t, ro){
-    const on = t.active !== false;
-    const linked = jobs.reduce((n,j)=> n + (j.task_id===t.id ? ((j.rowIds&&j.rowIds.length)||1) : 0), 0);
-    return `<tr class="${on?'':'row-inactive'}">
-      <td>${esc(t.name)}${t.unit_label ? ` <span style="color:var(--ink-dim);font-size:12px;">· ${esc(t.unit_label)}</span>` : ''}</td>
-      <td>${ro ? esc(taskGroupOf(t)) : `<select class="task-group-sel" data-task-group-sel="${esc(t.id)}" aria-label="กลุ่มงาน ${esc(t.name)}">${taskGroupOptions(t)}</select>`}</td>
-      <td><span class="wh-tag">${esc(WH_PLAIN[t.warehouse]||t.warehouse||'–')}</span></td>
-      <td>${deptBadge(t.department, t.warehouse)}</td>
-      <td class="mono">${linked || ''}</td>
-      ${ro ? '' : `<td>
-        <button type="button" class="mini-btn ${on?'reject':'approve'}" data-task-toggle="${esc(t.id)}" data-next="${on?'false':'true'}">${on?'ปิดใช้งาน':'เปิดใช้งาน'}</button>
-        <button type="button" class="mini-btn reject" data-task-del="${esc(t.id)}">ลบถาวร</button>
-      </td>`}
-    </tr>`;
+// warehouses this account may see here (same rule as the global คลัง filter)
+function c3Whs(){
+  const mine = myWhList();
+  return mine.length ? WH_KEYS.filter(w=>mine.includes(w)) : WH_KEYS.slice();
 }
-// ---- add task template (mirrors mobile insert) ----
-const AT_NEW = '\u0000new';
-let atGroupPick = null;
-function atScopeRows(){
-  const wh = document.getElementById('atWh').value, dept = document.getElementById('atDept').value;
-  return taskList.filter(t=>t.warehouse===wh && t.department===dept);
+// department rows, plus any (คลัง, code) that only exists on a task so no task is ever hidden
+function c3Depts(){
+  const whs = c3Whs();
+  const rows = DEPT_ROWS.filter(d=>whs.includes(d.warehouse)).slice();
+  const have = new Set(rows.map(c3Key));
+  taskList.forEach(t=>{
+    const k = t.warehouse + ':' + t.department;
+    if (!whs.includes(t.warehouse) || have.has(k)) return;
+    have.add(k);
+    rows.push({ warehouse:t.warehouse, code:t.department, name:deptName(t.department, t.warehouse), color:deptColor(t.department, t.warehouse), active:true, virtual:true });
+  });
+  return rows;
 }
-function atRefresh(){
-  const groups = [...new Set(atScopeRows().map(taskGroupOf).concat(TASK_DEFAULT_GROUP))].sort((a,b)=>a.localeCompare(b,'th'));
-  if (atGroupPick && atGroupPick !== AT_NEW && !groups.includes(atGroupPick)) atGroupPick = null;
-  if (!atGroupPick) atGroupPick = TASK_DEFAULT_GROUP;
-  document.getElementById('atGroupChips').innerHTML =
-    groups.map(g=>`<button type="button" class="chip" data-at-group="${esc(g)}" aria-pressed="${atGroupPick===g}">${esc(g)}</button>`).join('') +
-    `<button type="button" class="chip" data-at-group-new aria-pressed="${atGroupPick===AT_NEW}">+ กลุ่มใหม่</button>`;
-  document.getElementById('atGroupNew').hidden = atGroupPick !== AT_NEW;
+function renderTasksAdmin(){
+  const wrap = document.getElementById('c3Wrap');
+  if (!wrap) return;
+  const ro = isReadOnly();
+  // keep what is being typed (and focus) across re-renders from realtime updates
+  const keepIds = ['c3Q','c3TaskQ','tqName','tqGroup','tqUnit'];
+  const kept = {}; keepIds.forEach(id=>{ const el = document.getElementById(id); if (el) kept[id] = el.value; });
+  const act = document.activeElement, focusId = act && keepIds.includes(act.id) ? act.id : null;
+  const oldSel = wrap.dataset.sel || '';
+
+  const whs = c3Whs();
+  if (C3.wh !== 'ALL' && !whs.includes(C3.wh)) C3.wh = 'ALL';
+  const q = C3.q.trim().toLowerCase();
+  const list = c3Depts().filter(d=>(C3.wh==='ALL' || d.warehouse===C3.wh) && (!q || (d.code+' '+d.name).toLowerCase().includes(q)));
+  const d = list.find(x=>c3Key(x)===C3.sel) || list[0];
+  const tasksOf = x => taskList.filter(t=>t.warehouse===x.warehouse && t.department===x.code);
+  const empOf = x => allEmployees.filter(e=>e.warehouse===x.warehouse && e.department===x.code);
+
+  const whSeg = whs.length > 1 ? `<div class="seg c3-seg" role="group" aria-label="คลัง">${[['ALL','ทุกคลัง'], ...whs.map(w=>[w, WH_PLAIN[w]])].map(([v,l])=>`<button type="button" class="chip" data-c3-wh="${v}" aria-pressed="${C3.wh===v}">${l}</button>`).join('')}</div>` : '';
+  const left = `<aside class="md-list card" aria-label="รายชื่อแผนก">${whSeg}<input type="search" id="c3Q" value="${esc(C3.q)}" placeholder="ค้นหาแผนก" aria-label="ค้นหาแผนก">`
+    + (whs.filter(w=>list.some(x=>x.warehouse===w)).map(w=>`<h2 class="md-wh">${WH_PLAIN[w]}</h2>` + list.filter(x=>x.warehouse===w).map(x=>
+        `<button type="button" class="md-item" data-c3-dept="${esc(c3Key(x))}" aria-current="${x===d}"><i class="sw" style="background:${esc(x.color||'#6B7280')}"></i><span><b>${esc(x.name)}</b><small>${tasksOf(x).length} ชนิดงาน · ${empOf(x).length} คน</small></span>${x.active===false?'<span class="status-badge rejected">ปิด</span>':''}</button>`).join('')).join('')
+      || `<p class="empty-note">ไม่พบแผนก${C3.q?'<br><button type="button" class="btn-sm" data-c3-clear="dept">ล้างคำค้นหา</button>':''}</p>`)
+    + `</aside>`;
+
+  if (!d){
+    wrap.dataset.sel = '';
+    wrap.innerHTML = `<div class="md">${left}<section class="card md-detail"><p class="empty-note">ยังไม่ได้เลือกแผนก</p></section></div>`;
+  } else {
+    const key = c3Key(d), on = d.active !== false;
+    C3.sel = key;
+    if (key !== oldSel){ C3.grp = ''; C3.tq = ''; delete kept.c3TaskQ; delete kept.tqName; delete kept.tqGroup; delete kept.tqUnit; }
+    const tasks = tasksOf(d), u = deptUsage(d.warehouse, d.code);
+    const groups = [...new Set(tasks.map(taskGroupOf))].sort((a,b)=>a.localeCompare(b,'th'));
+    if (!groups.includes(C3.grp)) C3.grp = '';
+    const canDept = !ro && !d.virtual;
+    if (ro) C3.tab = 'jobs';
+    const head = `<header class="md-head"><div><h2><i class="sw" style="background:${esc(d.color||'#6B7280')}"></i>${esc(d.name)}</h2><div class="md-meta">${c3Tag(on)}<span class="mute">${WH_PLAIN[d.warehouse]||esc(d.warehouse)} · รหัส <span class="mono">${esc(d.code)}</span></span>`
+      + (canDept ? `<span class="color-contrast-hint" id="c3Hint"></span><span class="mute">ใช้อยู่: สิทธิ์ ${u.inScope} · ชนิดงาน ${u.inTasks} · พนักงาน ${u.inEmp}</span>` : '') + `</div></div>`
+      + (canDept
+        ? `<div class="md-btns"><button type="button" class="btn-sm" data-c3-edit="${esc(key)}">แก้ชื่อ / สี</button><button type="button" class="btn-sm" data-dept-toggle="${esc(key)}" data-next="${on?'false':'true'}">${on?'ปิดใช้งาน':'เปิดใช้งาน'}</button><button type="button" class="btn-sm danger" data-dept-del="${esc(key)}" ${u.total?'disabled':''}>ลบแผนก</button></div>`
+          + (u.total ? '<small class="mute md-why">ลบได้เมื่อไม่มีสิทธิ์สมาชิก ชนิดงาน และพนักงานเหลืออยู่ (ปิดใช้งานแทนได้)</small>' : '')
+        : ro ? '<span class="u-chip">ดูอย่างเดียว</span>' : '') + `</header>`;
+    const tabs = ro ? '' : `<div><div class="seg c3-seg" role="tablist">${[['jobs',`ชนิดงาน (${tasks.length})`],['people',`สมาชิก (${u.inScope})`]].map(([v,l])=>`<button type="button" class="chip" role="tab" data-c3-tab="${v}" aria-selected="${C3.tab===v}" aria-pressed="${C3.tab===v}">${l}</button>`).join('')}</div></div>`;
+
+    let body;
+    if (C3.tab === 'people'){
+      const mem = scopes.filter(s=>s.warehouse===d.warehouse && s.department===d.code).map(s=>users.find(x=>x.id===s.profile_id));
+      body = (d.virtual ? '' : `<div><button type="button" class="btn-sm primary" data-dept-members="${esc(key)}">จัดการสมาชิก</button></div>`)
+        + (mem.length ? `<div class="md-people">${mem.map(p=>`<div class="${p && p.active!==false?'':'row-inactive'}"><span class="emp-avatar">${esc(((p&&p.full_name)||'?').trim().slice(0,1))}</span><span><b>${esc(p ? (p.full_name||'(ไม่มีชื่อ)') : '(ไม่พบบัญชี)')}</b><small>${p ? esc((p.employee_code||'–')+' · '+posLabel(p)) : ''}</small></span></div>`).join('')}</div>`
+          : '<p class="empty-note">ยังไม่มีบัญชีที่มีสิทธิ์แผนกนี้<br>กด “จัดการสมาชิก” เพื่อเพิ่ม</p>');
+    } else {
+      const tq = C3.tq.trim().toLowerCase();
+      const shown = tasks.filter(t=>(!C3.grp || taskGroupOf(t)===C3.grp) && (!tq || (t.name+' '+(t.unit_label||'')).toLowerCase().includes(tq)));
+      const add = ro ? '<p class="mute">ดูอย่างเดียว · หัวหน้างานเพิ่มชนิดงานได้จากแอปมือถือ</p>'
+        : `<div class="md-add" role="group" aria-label="เพิ่มชนิดงาน"><input type="text" id="tqName" placeholder="ชื่องานใหม่" maxlength="120" aria-label="ชื่องานใหม่" autocomplete="off"><input type="text" id="tqGroup" list="tqList" placeholder="กลุ่ม (เว้นว่าง = ${TASK_DEFAULT_GROUP})" value="${esc(C3.grp)}" maxlength="60" aria-label="กลุ่ม" autocomplete="off"><datalist id="tqList">${groups.map(g=>`<option value="${esc(g)}"></option>`).join('')}</datalist><input type="text" id="tqUnit" placeholder="หน่วย (เว้นว่าง = จำนวน)" maxlength="30" aria-label="หน่วย" autocomplete="off"><button type="button" class="btn-sm primary" id="tqAdd" data-key="${esc(key)}">＋ เพิ่มงาน</button><span id="tqHint" role="alert"></span></div>`;
+      const chips = tasks.length ? `<div class="md-filter"><div class="md-chips">${[['','ทั้งหมด',tasks.length], ...groups.map(g=>[g,g,tasks.filter(t=>taskGroupOf(t)===g).length])].map(([v,l,n])=>`<button type="button" class="chip" data-c3-grp="${esc(v)}" aria-pressed="${C3.grp===v}">${esc(l)} <small>${n}</small></button>`).join('')}</div><input type="search" id="c3TaskQ" value="${esc(C3.tq)}" placeholder="ค้นหาชื่องาน" aria-label="ค้นหาชื่องาน"></div>` : '';
+      const rows = groups.filter(g=>shown.some(t=>taskGroupOf(t)===g)).map(g=>`<div class="md-group"><div class="md-gh"><b>${esc(g)}</b>${ro?'':`<button type="button" class="mini-btn" data-grp-rename data-wh="${esc(d.warehouse)}" data-dept="${esc(d.code)}" data-grp="${esc(g)}">เปลี่ยนชื่อกลุ่ม</button>`}</div>`
+        + shown.filter(t=>taskGroupOf(t)===g).sort((a,b)=>((a.active===false)-(b.active===false)) || String(a.name).localeCompare(String(b.name),'th')).map(t=>{
+            const live = t.active !== false;
+            const linked = jobs.reduce((n,j)=> n + (j.task_id===t.id ? ((j.rowIds&&j.rowIds.length)||1) : 0), 0);
+            return `<div class="md-job${live?'':' off'}"><div><b>${esc(t.name)}</b><small>หน่วย: ${esc(t.unit_label||'จำนวน')} · ผูกกับงานที่บันทึกแล้ว ${linked} รายการ</small></div>`
+              + (ro ? c3Tag(live)
+                : `<label class="mv">กลุ่ม <select class="task-group-sel" data-task-group-sel="${esc(t.id)}" aria-label="กลุ่มงาน ${esc(t.name)}">${taskGroupOptions(t)}</select></label>`
+                  + `<button type="button" class="switch" role="switch" aria-checked="${live}" data-task-toggle="${esc(t.id)}" data-next="${live?'false':'true'}" aria-label="ใช้งาน ${esc(t.name)}"><i></i>${live?'ใช้งาน':'ปิดอยู่'}</button>`
+                  + `<button type="button" class="mini-btn reject" data-task-del="${esc(t.id)}">ลบ</button>`) + `</div>`;
+          }).join('') + `</div>`).join('');
+      body = add + chips + (rows || (tasks.length
+        ? '<p class="empty-note">ไม่พบงานที่ค้นหา<br><button type="button" class="btn-sm" data-c3-clear="task">แสดงทั้งหมด</button></p>'
+        : `<p class="empty-note">แผนกนี้ยังไม่มีชนิดงาน${ro?'':'<br>พิมพ์ชื่องานด้านบนเพื่อเพิ่มรายการแรก'}</p>`));
+    }
+    wrap.dataset.sel = key;
+    wrap.innerHTML = `<div class="md">${left}<section class="card md-detail">${head}${tabs}${body}</section></div>`;
+    const hint = document.getElementById('c3Hint');
+    if (hint) refreshColorHint({ value:d.color||'#6B7280' }, hint);
+  }
+  ['tqName','tqGroup','tqUnit'].forEach(id=>{ const el = document.getElementById(id); if (el && kept[id] !== undefined) el.value = kept[id]; });
+  if (focusId){
+    const el = document.getElementById(focusId);
+    if (el){ el.focus(); if (el.setSelectionRange) el.setSelectionRange(el.value.length, el.value.length); }
+  }
 }
-function atFillDepts(keepDept){
-  const wh = document.getElementById('atWh').value;
-  const keys = deptKeysFor(wh);
-  const sel = document.getElementById('atDept');
-  sel.innerHTML = keys.map(k=>`<option value="${esc(k)}">${esc(deptName(k, wh))}</option>`).join('');
-  if (keepDept && keys.includes(keepDept)) sel.value = keepDept;
-}
-function openAddTaskModal(preset){
-  const wh = preset && preset.wh ? preset.wh : (whFilter !== 'ALL' ? whFilter : WH_KEYS[0]);
-  document.getElementById('atWh').innerHTML = WH_KEYS.map(w=>`<option value="${w}">${esc(WH_PLAIN[w])}</option>`).join('');
-  document.getElementById('atWh').value = wh;
-  atFillDepts(preset && preset.dept ? preset.dept : (deptFilter !== 'ALL' ? deptFilter : null));
-  document.getElementById('atName').value = '';
-  document.getElementById('atUnit').value = '';
-  document.getElementById('atGroupNew').value = '';
-  document.getElementById('atHint').textContent = '';
-  atGroupPick = TASK_DEFAULT_GROUP;
-  atRefresh();
-  document.getElementById('addTaskModal').hidden = false;
-  setTimeout(()=>document.getElementById('atName').focus(), 30);
-}
-function closeAddTaskModal(){ document.getElementById('addTaskModal').hidden = true; }
-async function saveAddTask(){
-  const hint = document.getElementById('atHint');
-  const wh = document.getElementById('atWh').value, dept = document.getElementById('atDept').value;
-  const name = document.getElementById('atName').value.trim();
-  if (!dept){ hint.textContent = 'เลือกแผนกก่อน'; return; }
+// ---- inline add (same insert as before) ----
+async function addTaskInline(key){
+  if (isReadOnly()) return;
+  const [wh, dept] = key.split(':');
+  const hint = document.getElementById('tqHint');
+  const name = document.getElementById('tqName').value.trim();
   if (!name){ hint.textContent = 'พิมพ์ชื่องานก่อน'; return; }
   const norm = s => String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
-  if (atScopeRows().some(t=>norm(t.name) === norm(name))){ hint.textContent = 'มีงานชื่อนี้แล้ว'; return; }
-  let grp = atGroupPick;
-  if (grp === AT_NEW){
-    grp = document.getElementById('atGroupNew').value.trim();
-    if (!grp){ hint.textContent = 'พิมพ์ชื่อกลุ่มใหม่ก่อน'; return; }
-  }
+  if (taskList.some(t=>t.warehouse===wh && t.department===dept && norm(t.name)===norm(name))){ hint.textContent = 'มีงานชื่อนี้แล้ว'; return; }
+  const grp = document.getElementById('tqGroup').value.trim();
   const taskGroup = (!grp || grp === TASK_DEFAULT_GROUP) ? null : grp;
-  const unitLabel = document.getElementById('atUnit').value.trim() || null;
-  const btn = document.getElementById('atSave');
+  const unitLabel = document.getElementById('tqUnit').value.trim() || null;
+  const btn = document.getElementById('tqAdd');
   btn.disabled = true; hint.textContent = 'กำลังเพิ่ม...';
   try{
     const id = wh.toLowerCase() + '_' + dept.toLowerCase() + '_' + Date.now();
     const { error } = await sb.from('tasks').insert({ id, warehouse: wh, department: dept, name, active: true, unit_label: unitLabel, task_group: taskGroup });
     if (error) throw error;
-    closeAddTaskModal();
+    document.getElementById('tqName').value = ''; document.getElementById('tqUnit').value = ''; hint.textContent = '';
     await refreshTasksAdmin(); await loadTasksFromDb(); render();
-    refreshDeptModal();
     toast(`เพิ่ม "${name}" แล้ว`, 'ok');
   }catch(err){
     const denied = err && (err.code === '42501' || /row-level security|permission/i.test(err.message||''));
     hint.textContent = denied ? 'คุณไม่มีสิทธิ์เพิ่มงานในแผนกนี้' : 'เพิ่มไม่สำเร็จ: ' + mapDbError(err);
   }finally{ btn.disabled = false; }
 }
-// ---- department card modal (templates grouped by task_group) ----
-let deptModalKey = null;
-function renderDeptModal(){
-  const [wh, code] = deptModalKey.split(':');
-  const d = DEPT_ROWS.find(x=>x.warehouse===wh && x.code===code) || { warehouse:wh, code, name:code, color:'#6B7280' };
-  const tasks = taskList.filter(t=>t.warehouse===wh && t.department===code);
-  const workers = allEmployees.filter(e=>e.warehouse===wh && e.department===code).length;
-  const groups = new Map();
-  tasks.forEach(t=>{ const g = taskGroupOf(t); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(t); });
-  const gl = [...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0],'th'));
-  const body = !tasks.length ? '<p class="empty-note">ยังไม่มีแม่แบบงาน</p>' : gl.map(([g, items])=>{
-    items = items.slice().sort((a,b)=> ((a.active===false)-(b.active===false)) || String(a.name).localeCompare(String(b.name),'th'));
-    return `<div class="dm-group"><div class="dm-group-head"><span>${esc(g)}</span><span class="dm-count">${items.length}</span></div>` +
-      items.map(t=>{ const on = t.active !== false;
-        return `<div class="dm-task${on?'':' row-inactive'}"><span class="dm-task-name">${esc(t.name)}</span>
-          <span class="dm-task-unit">${esc(t.unit_label || 'จำนวน')}</span>
-          <span class="status-badge ${on?'approved':'rejected'}">${on?'ใช้งาน':'ปิดใช้งาน'}</span></div>`; }).join('') + '</div>';
-  }).join('');
-  document.getElementById('deptModalHead').innerHTML =
-    `<span class="dm-dot" style="background:${esc(d.color||'#6B7280')}"></span>
-     <div><h3>${esc(d.code)}${d.name && d.name!==d.code ? " · "+esc(d.name) : ""}</h3>
-     <div class="dm-sub">${esc(WH_PLAIN[wh]||wh)} · ${tasks.length} แม่แบบ · ${workers} คนงาน</div></div>`;
-  document.getElementById('deptModalBody').innerHTML = body;
-  document.getElementById('deptModalAdd').hidden = isReadOnly();
+// ---- department add / edit drawers ----
+function openDeptAdd(){
+  if (isReadOnly()) return;
+  const sel = document.getElementById('ndWh');
+  if (!sel.options.length) sel.innerHTML = WH_KEYS.map(w=>`<option value="${w}">${WH_PLAIN[w]}</option>`).join('');
+  if (C3.wh !== 'ALL') sel.value = C3.wh;
+  document.getElementById('addDeptHint').textContent = '';
+  document.getElementById('deptAddModal').hidden = false;
+  refreshColorHint(document.getElementById('ndColor'), document.getElementById('ndColorHint'));
+  setTimeout(()=>document.getElementById('ndCode').focus(), 30);
 }
-function openDeptModal(key){
-  deptModalKey = key;
-  renderDeptModal();
-  document.getElementById('deptModal').hidden = false;
-  setTimeout(()=>document.getElementById('deptModalClose').focus(), 30);
+function openDeptEdit(key){
+  if (isReadOnly()) return;
+  const d = DEPT_ROWS.find(x=>c3Key(x)===key); if (!d) return;
+  document.getElementById('deptEditBody').innerHTML =
+    `<h3>แก้ไขแผนก ${esc(d.code)}</h3><p class="sub">${WH_PLAIN[d.warehouse]||esc(d.warehouse)} · อีกคลังไม่ได้รับผลกระทบ</p>`
+    + `<div class="field"><label>ชื่อเต็ม</label><input type="text" data-dept-name="${esc(key)}" value="${esc(d.name)}"></div>`
+    + `<div class="field"><label>สี</label><input type="color" data-dept-color="${esc(key)}" value="${esc(d.color||'#6B7280')}"><span class="color-contrast-hint" data-dept-color-hint="${esc(key)}"></span></div>`
+    + `<div class="modal-actions"><button type="button" class="btn-sm" data-c3-close>ยกเลิก</button><button type="button" class="btn-sm primary" data-dept-save="${esc(key)}">บันทึก</button></div>`;
+  document.getElementById('deptEditModal').hidden = false;
+  refreshColorHint(document.querySelector('#deptEditBody [data-dept-color]'), document.querySelector('#deptEditBody [data-dept-color-hint]'));
 }
-function closeDeptModal(){ deptModalKey = null; document.getElementById('deptModal').hidden = true; }
-function refreshDeptModal(){ if (deptModalKey && !document.getElementById('deptModal').hidden) renderDeptModal(); }
+function closeDeptDrawers(){
+  document.getElementById('deptAddModal').hidden = true;
+  document.getElementById('deptEditModal').hidden = true;
+}
 document.addEventListener('click', e=>{
-  const v = e.target.closest('[data-dept-view]');
-  if (v){ openDeptModal(v.dataset.deptView); return; }
-  const row = e.target.closest('tr[data-dept-open]');
-  if (row && !e.target.closest('input,button,select,a,label')){ openDeptModal(row.dataset.deptOpen); return; }
-  if (e.target.closest('#deptModalClose') || e.target.id === 'deptModal'){ closeDeptModal(); return; }
-  if (e.target.closest('#deptModalAdd') && deptModalKey){
-    const [wh, dept] = deptModalKey.split(':');
-    openAddTaskModal({ wh, dept });
+  if (e.target.closest('#addDeptOpenBtn')){ openDeptAdd(); return; }
+  if (e.target.closest('[data-c3-close]') || e.target.id === 'deptAddModal' || e.target.id === 'deptEditModal'){ closeDeptDrawers(); return; }
+  const wh = e.target.closest('[data-c3-wh]');
+  if (wh){ C3.wh = wh.dataset.c3Wh; renderTasksAdmin(); return; }
+  const dp = e.target.closest('[data-c3-dept]');
+  if (dp){ C3.sel = dp.dataset.c3Dept; renderTasksAdmin(); return; }
+  const tab = e.target.closest('[data-c3-tab]');
+  if (tab){ C3.tab = tab.dataset.c3Tab; renderTasksAdmin(); return; }
+  const grp = e.target.closest('[data-c3-grp]');
+  if (grp){
+    C3.grp = grp.dataset.c3Grp;
+    const g = document.getElementById('tqGroup'); if (g) g.value = C3.grp;
+    renderTasksAdmin(); return;
   }
+  const clr = e.target.closest('[data-c3-clear]');
+  if (clr){
+    const id = clr.dataset.c3Clear === 'dept' ? 'c3Q' : 'c3TaskQ';
+    const el = document.getElementById(id); if (el) el.value = '';
+    if (id === 'c3Q') C3.q = ''; else { C3.tq = ''; C3.grp = ''; }
+    renderTasksAdmin(); return;
+  }
+  const edit = e.target.closest('[data-c3-edit]');
+  if (edit){ openDeptEdit(edit.dataset.c3Edit); return; }
+  const add = e.target.closest('#tqAdd');
+  if (add){ addTaskInline(add.dataset.key); }
+});
+document.addEventListener('input', e=>{
+  if (e.target.id === 'c3Q'){ C3.q = e.target.value; renderTasksAdmin(); }
+  else if (e.target.id === 'c3TaskQ'){ C3.tq = e.target.value; renderTasksAdmin(); }
 });
 document.addEventListener('keydown', e=>{
-  const m = document.getElementById('deptModal');
-  const at = document.getElementById('addTaskModal');
-  if (e.key === 'Escape' && m && !m.hidden && at && at.hidden) closeDeptModal();
-});
-document.addEventListener('click', e=>{
-  if (e.target.closest('#addTaskOpenBtn')){ openAddTaskModal(); return; }
-  if (e.target.closest('#atCancel') || e.target.id === 'addTaskModal'){ closeAddTaskModal(); return; }
-  if (e.target.closest('#atSave')){ saveAddTask(); return; }
-  const c = e.target.closest('[data-at-group], [data-at-group-new]');
-  if (c){
-    atGroupPick = c.hasAttribute('data-at-group-new') ? AT_NEW : c.dataset.atGroup;
-    atRefresh();
-    if (atGroupPick === AT_NEW) document.getElementById('atGroupNew').focus();
+  if (e.key === 'Escape' && document.getElementById('confirmModal').hidden){ closeDeptDrawers(); return; }
+  if (e.key === 'Enter' && /^tq(Name|Group|Unit)$/.test(e.target.id || '')){
+    const b = document.getElementById('tqAdd'); if (b && !b.disabled) addTaskInline(b.dataset.key);
   }
-});
-document.addEventListener('change', e=>{
-  if (e.target.id === 'atWh'){ atFillDepts(); atRefresh(); }
-  else if (e.target.id === 'atDept') atRefresh();
-});
-document.addEventListener('keydown', e=>{
-  const m = document.getElementById('addTaskModal');
-  if (!m || m.hidden) return;
-  if (e.key === 'Escape'){ closeAddTaskModal(); e.stopImmediatePropagation(); }
-  else if (e.key === 'Enter' && e.target.tagName === 'INPUT') saveAddTask();
 });
 // in-page text prompt (window.prompt is blocked in some webviews)
 function askGroupName(title, initial, existing){
@@ -2203,6 +2015,8 @@ document.addEventListener('click', async e=>{
   renameTaskGroup(wh, dept, grp, nv);
 });
 async function toggleTaskActive(id, next){
+  const t = taskList.find(x=>String(x.id)===String(id));
+  if (!next && !(await confirmModal(`ปิดใช้งานชนิดงาน "${(t&&t.name)||''}"?\nงานที่บันทึกแล้วยังอยู่ครบ`, { danger:true, yes:'ปิดใช้งาน' }))) return;
   try{
     const { error } = await sb.from('tasks').update({ active: next }).eq('id', id);
     if (error) throw error;
@@ -2240,46 +2054,6 @@ function deptUsage(wh, code){
   const inTasks = taskList.filter(t=>t.warehouse===wh && t.department===code).length;
   const inEmp   = allEmployees.filter(e=>e.warehouse===wh && e.department===code).length;
   return { inScope, inTasks, inEmp, total: inScope+inTasks+inEmp };
-}
-function renderDeptAdmin(){
-  const wrap = document.getElementById('deptAdmin');
-  if (!wrap) return;
-  // only show once the departments table exists (loadDepartments populated DEPT_ROWS)
-  const isAdm = profile && profile.role === 'ADMIN' && DEPT_ROWS.length > 0;
-  wrap.hidden = !isAdm;
-  if (!isAdm) return;
-  const ndWh = document.getElementById('ndWh');
-  if (ndWh && !ndWh.options.length) ndWh.innerHTML = WH_KEYS.map(w=>`<option value="${w}">${WH_PLAIN[w]}</option>`).join('');
-  if (ndWh && whFilter !== 'ALL') ndWh.value = whFilter;
-  const tb = document.querySelector('#deptTable tbody');
-  if (!tb) return;
-  const usage = deptUsage;
-  const rows = DEPT_ROWS.filter(d => whFilter==='ALL' || d.warehouse===whFilter);
-  tb.innerHTML = rows.map(d=>{
-      const u = usage(d.warehouse, d.code);
-      const on = d.active !== false;
-      const key = d.warehouse + ':' + d.code;
-      const nTpl = taskList.filter(t=>t.warehouse===d.warehouse && t.department===d.code).length;
-      return `<tr class="dept-row-click ${on?'':'row-inactive'}" data-dept-open="${esc(key)}">
-        <td><span class="wh-tag">${esc(WH_PLAIN[d.warehouse]||d.warehouse)}</span></td>
-        <td class="mono"><button type="button" class="dept-open-btn" data-dept-view="${esc(key)}" aria-label="ดูแม่แบบงานแผนก ${esc(d.name)} (${nTpl})"><b>${esc(d.code)}</b></button></td>
-        <td><input type="text" class="code-input" data-dept-name="${esc(key)}" value="${esc(d.name)}" style="width:150px"></td>
-        <td><input type="color" data-dept-color="${esc(key)}" value="${esc(d.color||'#6B7280')}"><span class="color-contrast-hint" data-dept-color-hint="${esc(key)}"></span></td>
-        <td class="mono" data-dept-usage="${esc(key)}">${u.total ? `${u.total} (scope ${u.inScope} · งาน ${u.inTasks} · คน ${u.inEmp})` : '–'}</td>
-        <td><span class="status-badge ${on?'approved':'rejected'}">${on?'ใช้งาน':'ปิดใช้งาน'}</span></td>
-        <td>
-          <button type="button" class="mini-btn" data-dept-view="${esc(key)}" aria-label="ดูแม่แบบงานแผนก ${esc(d.name)} (${nTpl})">ดูแม่แบบ (${nTpl})</button>
-          <button type="button" class="mini-btn" data-dept-members="${esc(key)}" aria-label="สมาชิกที่มีสิทธิ์แผนก ${esc(d.name)} (${u.inScope})">สมาชิก (${u.inScope})</button>
-          <button type="button" class="mini-btn approve" data-dept-save="${esc(key)}">บันทึก</button>
-          <button type="button" class="mini-btn ${on?'reject':'approve'}" data-dept-toggle="${esc(key)}" data-next="${on?'false':'true'}">${on?'ปิดใช้งาน':'เปิดใช้งาน'}</button>
-          ${u.total ? '' : `<button type="button" class="mini-btn reject" data-dept-del="${esc(key)}">ลบถาวร</button>`}
-        </td>
-      </tr>`;
-    }).join('');
-  rows.forEach(d=>{
-    const key = d.warehouse + ':' + d.code;
-    refreshColorHint(document.querySelector(`[data-dept-color="${key}"]`), document.querySelector(`[data-dept-color-hint="${key}"]`));
-  });
 }
 // ---------- dept scope members: who holds this (warehouse × dept) in staff_scope ----------
 // Scope only matters for non-ADMIN, non-LV5 accounts (ADMIN/LV5 see every warehouse).
@@ -2327,14 +2101,7 @@ function renderDeptMembers(){
 async function reloadDeptMembers(){
   const ok = await refreshScopes();
   if (!ok) toast('โหลดสิทธิ์ล่าสุดไม่สำเร็จ — ข้อมูลที่เห็นอาจไม่ตรง');
-  // update only the counts so unsaved name/colour edits in the table survive
-  document.querySelectorAll('[data-dept-members]').forEach(b=>{
-    const [wh, code] = b.dataset.deptMembers.split(':');
-    const u = deptUsage(wh, code);
-    b.textContent = `สมาชิก (${u.inScope})`;
-    const c = document.querySelector(`[data-dept-usage="${b.dataset.deptMembers}"]`);
-    if (c) c.textContent = u.total ? `${u.total} (scope ${u.inScope} · งาน ${u.inTasks} · คน ${u.inEmp})` : '–';
-  });
+  if (activeView === 'tasks') renderTasksAdmin();
   renderDeptMembers();
   if (typeof renderUsersTable === 'function') try{ renderUsersTable(); }catch(e){}
 }
@@ -2388,7 +2155,7 @@ async function reloadDeptsEverywhere(){
   await loadDepartments();
   buildDeptChips();
   await loadTasksFromDb();
-  renderDeptAdmin(); render();
+  render();
 }
 async function createDeptFromForm(){
   if (!profile || profile.role !== 'ADMIN') return;
@@ -2407,7 +2174,7 @@ async function createDeptFromForm(){
   const { error } = await sb.from('departments').insert({ code, name, color, sort, active: true, warehouse: wh });
   if (error){ hint.textContent = 'ไม่สำเร็จ: ' + mapDbError(error); return; }
   ['ndCode','ndName'].forEach(id=>{ document.getElementById(id).value=''; });
-  document.getElementById('addDeptForm').hidden = true;
+  closeDeptDrawers();
   hint.textContent = '';
   toast(`เพิ่มแผนก ${code} ใน${WH_PLAIN[wh]}แล้ว`, 'ok');
   await reloadDeptsEverywhere();
@@ -2421,12 +2188,14 @@ async function saveDeptRow(key){
   if (!deptColorHint(color).ok){ toast(`สีนี้อ่านยากเกินไป (contrast ${deptColorRatio(color).toFixed(1)}:1, ต้อง ≥4.5:1) — เลือกสีเข้มขึ้น`); return; }
   const { error } = await sb.from('departments').update({ name, color }).eq('warehouse', wh).eq('code', code);
   if (error){ toast('บันทึกไม่สำเร็จ: ' + mapDbError(error)); return; }
+  closeDeptDrawers();
   toast('บันทึกแล้ว', 'ok');
   await reloadDeptsEverywhere();
 }
 async function toggleDeptActive(key, next){
   if (!profile || profile.role !== 'ADMIN') return;
   const [wh, code] = key.split(':');
+  if (!next && !(await confirmModal(`ปิดใช้งานแผนก "${code}" (${WH_PLAIN[wh]})?\nข้อมูลเดิมยังอยู่ เปิดใช้งานกลับได้`, { danger:true, yes:'ปิดใช้งาน' }))) return;
   const { error } = await sb.from('departments').update({ active: next }).eq('warehouse', wh).eq('code', code);
   if (error){ toast('ทำรายการไม่สำเร็จ: ' + mapDbError(error)); return; }
   await reloadDeptsEverywhere();
@@ -3623,7 +3392,7 @@ function render(){
   const closed = filteredJobs();
   updatePendingBadges();
   if (activeView==='dashboard'){
-    renderActionStrip(); renderScopeLine(closed); renderDash(closed);
+    renderDash(closed);
   } else if (activeView==='queue'){
     renderQueue();
   } else if (activeView==='details'){
@@ -3634,7 +3403,6 @@ function render(){
   } else if (activeView==='skillmatrix'){
     renderSkillMatrix();
   } else if (activeView==='tasks'){
-    renderDeptAdmin();
     renderTasksAdmin();
   } else if (activeView==='users'){
     renderUsersTable();

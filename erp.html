@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="th">
+<html lang="th" class="sb-rail">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -16,14 +16,16 @@
 <script src="js/pwa.js" data-sw="sw.js"></script>
 <script src="js/gateway.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="js/sidebar-init.js?v=1"></script>
-<link rel="stylesheet" href="css/admin.css?v=92">
+<script src="js/sidebar-init.js?v=2"></script>
+<link rel="stylesheet" href="css/admin.css?v=100">
+<link rel="stylesheet" href="css/erp-v10.css?v=1">
 </head>
 <body>
 
 <!-- ===== ACCESS DENIED (logged in, not admin) ===== -->
 <div class="denied-wrap" id="deniedScreen" hidden>
   <div class="lock-panel">
+    <img class="lock-logo" src="assets/vppw-logo.png?v=2" alt="VPPW Warehouse-KM.23">
     <div class="lock-ic" id="deniedLockIcon"></div>
     <h2>ไม่มีสิทธิ์เข้าถึง</h2>
     <p id="deniedText">บัญชีนี้ไม่ใช่ผู้ดูแลระบบ จึงไม่สามารถเข้า Skill Matrix ได้</p>
@@ -39,24 +41,19 @@
       <img class="brand-full" src="assets/vppw-logo.png?v=2" alt="VPPW Warehouse-KM.23">
     </div>
     <nav class="navlist" id="navList"></nav>
-    <div class="sync-box" id="syncBox"><span class="sync-dot"></span><span id="syncText">กำลังเชื่อมต่อ...</span></div>
-    <button type="button" class="rail-toggle navbtn" id="railToggle" aria-label="ย่อเมนู" aria-controls="sidebar" aria-pressed="false" data-tip="ย่อเมนู"></button>
   </aside>
 
   <main class="main">
+    <h1 class="sr-only" id="pageTitle">ภาพรวม</h1>
     <div class="pagehead">
-      <div>
-        <h1 id="pageTitle">ภาพรวม</h1>
-        <p class="sub" id="pageSub">สรุปผลงานคลังสินค้าตามช่วงเวลาที่เลือก</p>
-      </div>
       <div class="pagehead-actions" id="acctActions">
-        <button type="button" class="btn-sm" id="exportCsvBtn" title="ดาวน์โหลดข้อมูลงานตามตัวกรองปัจจุบันเป็นไฟล์ CSV">⬇ ส่งออก CSV</button>
         <button type="button" class="gear-btn" id="gearBtn" title="ผู้ใช้งานระบบ / โปรไฟล์" aria-label="ผู้ใช้งานระบบ / โปรไฟล์"></button>
         <button type="button" class="btn-sm" id="changePwBtn">โปรไฟล์ของฉัน</button>
         <button type="button" class="logout-btn" id="logoutBtn">ออกจากระบบ</button>
       </div>
     </div>
 
+    <div class="topbar">
     <div class="filterbar" id="filterbar">
       <div class="fb-group" id="rangeGroup">
         <span class="fb-label">ช่วงเวลา</span>
@@ -94,43 +91,31 @@
       </div>
     </div>
 
+    <div class="top-acts">
+      <div class="sync-box" id="syncBox"><span class="sync-dot"></span><span id="syncText">กำลังเชื่อมต่อ...</span></div>
+      <div class="seg density" role="group" aria-label="ความแน่นตาราง"><button type="button" class="chip" data-density="0">โปร่ง</button><button type="button" class="chip" data-density="1">กระชับ</button></div>
+      <button type="button" class="btn-sm mob" id="mobProfileBtn">โปรไฟล์</button>
+      <button type="button" class="btn-sm mob" id="mobUsersBtn" hidden>บัญชี</button>
+      <div data-top-views="dashboard details"><button type="button" class="btn-sm primary" id="exportCsvBtn" title="ดาวน์โหลดข้อมูลงานตามตัวกรองปัจจุบันเป็นไฟล์ CSV">ส่งออก CSV</button></div>
+      <div data-top-views="tasks" class="off"><button type="button" class="btn-sm primary" id="addDeptOpenBtn" hidden>＋ เพิ่มแผนก</button></div>
+      <div data-top-views="users" class="off">
+        <div class="users-head-btns" id="usersHeadBtns" hidden>
+          <button type="button" class="btn-sm" id="openPosBtn" hidden>ตำแหน่ง &amp; LV</button>
+          <button type="button" class="btn-sm" id="bulkUserBtn">สร้างหลายบัญชี</button>
+          <button type="button" class="btn-sm primary" id="openAddUserBtn">+ สร้างบัญชี</button>
+        </div>
+      </div>
+    </div>
+    </div>
+
     <!-- loading skeleton / load-error card — replaces the active view while shown -->
     <div id="viewState" hidden></div>
 
     <!-- ===== VIEW: DASHBOARD ===== -->
     <section class="view active" id="view-dashboard">
-      <div class="action-strip" id="actionStrip" hidden></div>
-      <p class="scope-line" id="scopeLine"></p>
-
-      <div class="dk-kpis" id="kpiRow"></div>
-
-      <div class="dk-row dk-r1">
-        <div class="dk-card">
-          <h2><span id="dkTrendTitle">ชั่วโมงคนรายชั่วโมง</span><span class="dk-legend" id="dkLegend"></span></h2>
-          <div class="dk-fill" id="dkTrend"></div>
-        </div>
-        <div class="dk-card">
-          <h2>สัดส่วนแผนก <span class="dk-sub" id="dkDeptSub"></span></h2>
-          <div class="dk-dept" id="dkDept"></div>
-        </div>
-      </div>
-
-      <div class="dk-row dk-r2">
-        <div class="dk-card">
-          <h2>ชนิดงานยอดนิยม <span class="dk-sub">ชั่วโมงคน</span></h2>
-          <div class="dk-fill" id="dkTasks"></div>
-        </div>
-        <div class="dk-card">
-          <h2>ผลงานสูงสุด <span class="dk-sub">ชม.คน</span></h2>
-          <div class="dk-lb" id="dkLb"></div>
-        </div>
-        <div class="dk-card">
-          <h2>ความหนาแน่น <span class="dk-key">น้อย<i style="background:var(--heat-1)"></i><i style="background:var(--heat-2)"></i><i style="background:var(--heat-3)"></i><i style="background:var(--heat-4)"></i>มาก</span></h2>
-          <div class="dk-heat" id="dkHeat"></div>
-        </div>
-      </div>
+      <div class="dash" id="dkRoot"></div>
     </section>
-    <div id="dkTip" class="dk-tip" hidden></div>
+    <div id="dkTip" class="dk-tip" role="tooltip" hidden></div>
 
     <!-- ===== VIEW: APPROVAL QUEUE ===== -->
     <section class="view" id="view-queue">
@@ -189,40 +174,7 @@
 
     <!-- ===== VIEW: TASKS ===== -->
     <section class="view" id="view-tasks">
-      <div class="dept-admin" id="deptAdmin" hidden>
-        <div class="da-head">
-          <h2 class="da-title">แผนก</h2>
-          <button type="button" class="btn-sm" id="toggleAddDeptBtn">＋ เพิ่มแผนก</button>
-        </div>
-        <form class="add-user-form" id="addDeptForm" hidden autocomplete="off">
-          <div class="auf-grid">
-            <div class="field"><label for="ndWh">คลัง</label><select id="ndWh"></select></div>
-            <div class="field"><label for="ndCode">รหัส (A–Z ตัวเลข _ · 2–12 ตัว)</label><input type="text" id="ndCode" placeholder="เช่น PKG" maxlength="12" autocomplete="off"></div>
-            <div class="field"><label for="ndName">ชื่อเต็ม</label><input type="text" id="ndName" placeholder="เช่น PACKING" autocomplete="off"></div>
-            <div class="field"><label for="ndColor">สี</label><input type="color" id="ndColor" value="#08638c"><span class="color-contrast-hint" id="ndColorHint"></span></div>
-          </div>
-          <p class="sub" style="margin:4px 0 0;">แผนกที่เพิ่มจะอยู่เฉพาะคลังที่เลือก — อีกคลังไม่เห็นและไม่ได้รับผลกระทบ</p>
-          <div class="auf-actions">
-            <button type="button" class="btn-sm primary" id="createDeptBtn">เพิ่มแผนก</button>
-            <button type="button" class="btn-sm" id="cancelAddDeptBtn">ยกเลิก</button>
-            <span class="form-hint" id="addDeptHint"></span>
-          </div>
-        </form>
-        <div class="table-wrap">
-          <table id="deptTable">
-            <thead><tr><th>คลัง</th><th>รหัส</th><th>ชื่อ</th><th>สี</th><th>ใช้อยู่</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-      <p class="sub" id="tasksViewNote" style="margin:0 0 14px;">หัวหน้างานเพิ่มชนิดงานได้จากแอปมือถือ · ที่นี่ปิดใช้งานหรือลบถาวรได้ (ADMIN)</p>
-      <div style="margin:0 0 12px;"><button type="button" class="btn-sm primary" id="addTaskOpenBtn" hidden>+ เพิ่มแม่แบบงาน</button></div>
-      <div class="table-wrap">
-        <table id="tasksTable">
-          <thead id="tasksHead"><tr></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
+      <div id="c3Wrap"></div>
     </section>
 
 
@@ -269,11 +221,6 @@
         <div class="users-head-tx">
           <p class="sub" id="usersViewNote">รายชื่อผู้ใช้งานในระบบ</p>
         </div>
-        <div class="users-head-btns" id="usersHeadBtns" hidden>
-          <button type="button" class="btn-sm" id="openPosBtn" hidden>ตำแหน่ง &amp; LV</button>
-          <button type="button" class="btn-sm primary" id="openAddUserBtn">+ สร้างบัญชี</button>
-          <button type="button" class="btn-sm" id="bulkUserBtn">สร้างหลายบัญชี</button>
-        </div>
       </div>
       <div class="users-filters">
         <div class="seg u-seg" id="usersStatusTabs" role="group" aria-label="สถานะ"></div>
@@ -295,7 +242,7 @@
 <div class="modal-overlay" id="posModal" hidden>
   <div class="modal u-modal" role="dialog" aria-modal="true" aria-label="ตำแหน่ง &amp; LV" style="max-height:90vh;overflow:auto;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;"><h3 class="eac-title" style="margin:0;">ตำแหน่ง &amp; LV</h3><button type="button" class="btn-sm" id="posClose">ปิด</button></div>
-      <p class="sub" style="margin:0 0 14px;">LV1 บันทึกงานตัวเอง · LV2 เปิด/ปิดงานทีม · LV3 อนุมัติ + ดู ERP · LV4 ทุกแผนกในคลังตัวเอง · LV5 ทั้งสองคลัง · ตำแหน่งที่มีผู้ใช้อยู่ลบไม่ได้ (ปิดใช้งานแทน)</p>
+      <p class="sub" style="margin:0 0 14px;">LV1–2 ดูงานของตัวเองในมือถือ · LV3 บันทึกงาน + ดู ERP ในขอบเขต · LV4 คลังตัวเอง (+สิทธิ์เสริม) · LV5 ทั้งสองคลัง · ตำแหน่งที่มีผู้ใช้อยู่ลบไม่ได้ (ปิดใช้งานแทน)</p>
       <form class="add-user-form" id="addPositionForm" hidden autocomplete="off">
         <div class="auf-grid">
           <div class="field"><label for="npName">ชื่อตำแหน่ง</label><input type="text" id="npName" placeholder="เช่น SP" maxlength="30" autocomplete="off"></div>
@@ -407,15 +354,25 @@
     </div>
   </div>
 </div>
-<div class="modal-overlay" id="deptModal" hidden>
-  <div class="modal dm-card" role="dialog" aria-modal="true" aria-labelledby="deptModalHead">
-    <div class="dm-head" id="deptModalHead"></div>
-    <div class="dm-body" id="deptModalBody"></div>
+<div class="modal-overlay" id="deptAddModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="เพิ่มแผนก">
+    <h3>เพิ่มแผนก</h3>
+    <div id="addDeptForm">
+      <div class="field"><label for="ndWh">คลัง</label><select id="ndWh"></select></div>
+      <div class="field"><label for="ndCode">รหัส (A–Z ตัวเลข _ · 2–12 ตัว)</label><input type="text" id="ndCode" placeholder="เช่น PKG" maxlength="12" autocomplete="off"></div>
+      <div class="field"><label for="ndName">ชื่อเต็ม</label><input type="text" id="ndName" placeholder="เช่น PACKING" autocomplete="off"></div>
+      <div class="field"><label for="ndColor">สี</label><input type="color" id="ndColor" value="#08638c"><span class="color-contrast-hint" id="ndColorHint"></span></div>
+    </div>
+    <p class="sub">แผนกที่เพิ่มจะอยู่เฉพาะคลังที่เลือก — อีกคลังไม่เห็นและไม่ได้รับผลกระทบ</p>
+    <p class="form-hint" id="addDeptHint"></p>
     <div class="modal-actions">
-      <button type="button" class="btn-sm" id="deptModalClose">ปิด</button>
-      <button type="button" class="btn-sm primary" id="deptModalAdd">+ เพิ่มแม่แบบงาน</button>
+      <button type="button" class="btn-sm" data-c3-close>ยกเลิก</button>
+      <button type="button" class="btn-sm primary" id="createDeptBtn">เพิ่มแผนก</button>
     </div>
   </div>
+</div>
+<div class="modal-overlay" id="deptEditModal" hidden>
+  <div class="modal" id="deptEditBody" role="dialog" aria-modal="true" aria-label="แก้ไขแผนก"></div>
 </div>
 <div class="modal-overlay" id="deptMembersModal" hidden>
   <div class="modal dm-card" role="dialog" aria-modal="true" aria-labelledby="dmmHead">
@@ -428,24 +385,6 @@
     <div class="modal-actions">
       <button type="button" class="btn-sm" id="dmmClose">ปิด</button>
       <button type="button" class="btn-sm primary" id="dmmAddBtn" disabled>เพิ่มที่เลือก (0)</button>
-    </div>
-  </div>
-</div>
-<div class="modal-overlay" id="addTaskModal" hidden>
-  <div class="modal">
-    <h3>เพิ่มแม่แบบงาน</h3>
-    <div class="field"><label for="atWh">คลัง</label><select id="atWh" class="task-group-sel"></select></div>
-    <div class="field"><label for="atDept">แผนก</label><select id="atDept" class="task-group-sel"></select></div>
-    <div class="field"><label>กลุ่ม</label>
-      <div id="atGroupChips" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
-      <input type="text" id="atGroupNew" class="group-input" maxlength="60" placeholder="ชื่อกลุ่มใหม่" autocomplete="off" hidden style="margin-top:6px;">
-    </div>
-    <div class="field"><label for="atName">ชื่องาน</label><input type="text" id="atName" class="group-input" maxlength="120" autocomplete="off"></div>
-    <div class="field"><label for="atUnit">หน่วยที่นับ (ไม่บังคับ)</label><input type="text" id="atUnit" class="group-input" maxlength="30" placeholder="เว้นว่าง = จำนวน" autocomplete="off"></div>
-    <p class="form-hint" id="atHint"></p>
-    <div class="modal-actions">
-      <button type="button" class="btn-sm" id="atCancel">ยกเลิก</button>
-      <button type="button" class="btn-sm primary" id="atSave">เพิ่ม</button>
     </div>
   </div>
 </div>
@@ -507,6 +446,6 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="js/supabase-config.js?v=4"></script>
 <script src="js/anim.js?v=1"></script>
-<script src="js/admin.js?v=99"></script>
+<script src="js/admin.js?v=100"></script>
 </body>
 </html>

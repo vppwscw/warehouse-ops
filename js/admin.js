@@ -2235,6 +2235,12 @@ async function deleteTask(id){
 // คลัง chip's rows (both when "ทั้งหมด" is picked, each tagged with its
 // warehouse). A row's identity is (warehouse, code) — never code alone,
 // since the same code can exist independently in both warehouses.
+function deptUsage(wh, code){
+  const inScope = scopes.filter(s=>s.warehouse===wh && s.department===code).length;
+  const inTasks = taskList.filter(t=>t.warehouse===wh && t.department===code).length;
+  const inEmp   = allEmployees.filter(e=>e.warehouse===wh && e.department===code).length;
+  return { inScope, inTasks, inEmp, total: inScope+inTasks+inEmp };
+}
 function renderDeptAdmin(){
   const wrap = document.getElementById('deptAdmin');
   if (!wrap) return;
@@ -2247,12 +2253,7 @@ function renderDeptAdmin(){
   if (ndWh && whFilter !== 'ALL') ndWh.value = whFilter;
   const tb = document.querySelector('#deptTable tbody');
   if (!tb) return;
-  const usage = (wh, code) => {
-    const inScope = scopes.filter(s=>s.warehouse===wh && s.department===code).length;
-    const inTasks = taskList.filter(t=>t.warehouse===wh && t.department===code).length;
-    const inEmp   = allEmployees.filter(e=>e.warehouse===wh && e.department===code).length;
-    return { inScope, inTasks, inEmp, total: inScope+inTasks+inEmp };
-  };
+  const usage = deptUsage;
   const rows = DEPT_ROWS.filter(d => whFilter==='ALL' || d.warehouse===whFilter);
   tb.innerHTML = rows.map(d=>{
       const u = usage(d.warehouse, d.code);
@@ -2264,7 +2265,7 @@ function renderDeptAdmin(){
         <td class="mono"><button type="button" class="dept-open-btn" data-dept-view="${esc(key)}" aria-label="ดูแม่แบบงานแผนก ${esc(d.name)} (${nTpl})"><b>${esc(d.code)}</b></button></td>
         <td><input type="text" class="code-input" data-dept-name="${esc(key)}" value="${esc(d.name)}" style="width:150px"></td>
         <td><input type="color" data-dept-color="${esc(key)}" value="${esc(d.color||'#6B7280')}"><span class="color-contrast-hint" data-dept-color-hint="${esc(key)}"></span></td>
-        <td class="mono">${u.total ? `${u.total} (scope ${u.inScope} · งาน ${u.inTasks} · คน ${u.inEmp})` : '–'}</td>
+        <td class="mono" data-dept-usage="${esc(key)}">${u.total ? `${u.total} (scope ${u.inScope} · งาน ${u.inTasks} · คน ${u.inEmp})` : '–'}</td>
         <td><span class="status-badge ${on?'approved':'rejected'}">${on?'ใช้งาน':'ปิดใช้งาน'}</span></td>
         <td>
           <button type="button" class="mini-btn" data-dept-view="${esc(key)}" aria-label="ดูแม่แบบงานแผนก ${esc(d.name)} (${nTpl})">ดูแม่แบบ (${nTpl})</button>
@@ -2324,8 +2325,17 @@ function renderDeptMembers(){
   btn.textContent = `เพิ่มที่เลือก (${deptMembersSel.size})`; btn.disabled = !deptMembersSel.size;
 }
 async function reloadDeptMembers(){
-  await refreshScopes();
-  renderDeptAdmin(); renderDeptMembers();
+  const ok = await refreshScopes();
+  if (!ok) toast('โหลดสิทธิ์ล่าสุดไม่สำเร็จ — ข้อมูลที่เห็นอาจไม่ตรง');
+  // update only the counts so unsaved name/colour edits in the table survive
+  document.querySelectorAll('[data-dept-members]').forEach(b=>{
+    const [wh, code] = b.dataset.deptMembers.split(':');
+    const u = deptUsage(wh, code);
+    b.textContent = `สมาชิก (${u.inScope})`;
+    const c = document.querySelector(`[data-dept-usage="${b.dataset.deptMembers}"]`);
+    if (c) c.textContent = u.total ? `${u.total} (scope ${u.inScope} · งาน ${u.inTasks} · คน ${u.inEmp})` : '–';
+  });
+  renderDeptMembers();
   if (typeof renderUsersTable === 'function') try{ renderUsersTable(); }catch(e){}
 }
 async function deptMembersAdd(){
@@ -2369,7 +2379,7 @@ document.addEventListener('change', e=>{
   if (c.checked) deptMembersSel.add(c.dataset.dmmPick); else deptMembersSel.delete(c.dataset.dmmPick);
   const btn = document.getElementById('dmmAddBtn'); btn.textContent = `เพิ่มที่เลือก (${deptMembersSel.size})`; btn.disabled = !deptMembersSel.size;
 });
-document.addEventListener('input', e=>{ if (e.target.id === 'dmmSearch') renderDeptMembers(); });
+document.addEventListener('input', e=>{ if (e.target.id === 'dmmSearch'){ deptMembersSel = new Set(); renderDeptMembers(); } });
 document.addEventListener('keydown', e=>{
   const m = document.getElementById('deptMembersModal');
   if (e.key === 'Escape' && m && !m.hidden && document.getElementById('confirmModal').hidden) deptMembersClose();
@@ -3667,7 +3677,8 @@ async function refreshScopes(){
     const { data, error } = await sb.from('staff_scope').select('*');
     if (error) throw error;
     scopes = data || [];
-  }catch(e){ /* admin-only; non-critical */ }
+    return true;
+  }catch(e){ toast('โหลดสิทธิ์แผนกไม่สำเร็จ: ' + mapDbError(e)); return false; }
 }
 async function refreshAll(){
   document.getElementById('syncText').textContent = 'กำลังโหลดข้อมูล...';

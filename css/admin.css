@@ -939,10 +939,13 @@ html,body,.sidebar,.main,.table-wrap,.hm-scroll,.modal{scrollbar-width:none;-ms-
 #view-dashboard.active{display:grid;gap:12px;min-width:0;align-content:start}
 #view-dashboard .scope-line{margin:0;padding:0;border:0;min-height:0}
 @media (min-width:1024px){
-  .main:not(.has-state):has(#view-dashboard.active){height:100vh;display:flex;flex-direction:column;padding-bottom:16px;overflow:hidden}
+  .main:not(.has-state):has(#view-dashboard.active){height:100vh;display:flex;flex-direction:column;padding-bottom:16px;overflow-x:hidden;overflow-y:auto}
   .main:not(.has-state):has(#view-dashboard.active) .pagehead,
   .main:not(.has-state):has(#view-dashboard.active) .filterbar{flex:none;margin-bottom:12px}
-  #view-dashboard.active{flex:1;min-height:0;grid-template-rows:auto auto minmax(0,1.25fr) minmax(0,1fr);align-content:stretch}
+  #view-dashboard.active{flex:1 0 auto;min-height:0;display:flex;flex-direction:column}
+  #view-dashboard.active>.action-strip,#view-dashboard.active>.scope-line,#view-dashboard.active>.dk-kpis{flex:none}
+  #view-dashboard.active>.dk-r1{flex:1.25 1 0;min-height:210px}
+  #view-dashboard.active>.dk-r2{flex:1 1 0;min-height:268px}
 }
 .dk-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .dk-row{display:grid;gap:12px;min-height:0;min-width:0}
@@ -978,7 +981,7 @@ html,body,.sidebar,.main,.table-wrap,.hm-scroll,.modal{scrollbar-width:none;-ms-
 @keyframes dk-grow{from{transform:scaleY(0)}}
 @keyframes dk-growx{from{transform:scaleX(0)}}
 /* dept split */
-.dk-dept{display:flex;flex-direction:column;gap:8px;justify-content:space-around;flex:1;min-height:0;overflow:hidden}
+.dk-dept{display:flex;flex-direction:column;gap:8px;justify-content:space-around;flex:1;min-height:0;overflow:auto}
 .dk-drow{display:grid;grid-template-columns:minmax(52px,96px) minmax(60px,1fr) auto;align-items:center;gap:2px 10px;font-size:13px;cursor:default}
 .dk-dk{display:flex;align-items:center;gap:6px;font-weight:600;font-size:12px;min-width:0}
 .dk-dk span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1003,7 +1006,7 @@ html,body,.sidebar,.main,.table-wrap,.hm-scroll,.modal{scrollbar-width:none;-ms-
 .dk-tbar i{display:block;height:100%;border-radius:999px;transform-origin:0 50%}
 .dk-tv{font-weight:600;color:var(--ink);font-size:12px;text-align:right}
 /* leaderboard */
-.dk-lb{display:flex;flex-direction:column;flex:1;min-height:0;justify-content:space-between;overflow:hidden}
+.dk-lb{display:flex;flex-direction:column;flex:1;min-height:0;justify-content:space-between;overflow:auto}
 .dk-lr{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 8px;align-items:center;font-size:13px;padding:3px 0;border-bottom:1px dashed var(--line)}
 .dk-lr:last-child{border:0}
 .dk-rk{width:22px;height:22px;border-radius:7px;background:var(--surface-2);display:grid;place-items:center;font-size:11px;font-weight:700;color:var(--ink-2)}

@@ -313,7 +313,8 @@ async function logout(){
   try { await sb.auth.signOut(); } catch (e) {}
   profile = null; currentUser = null;
   jobs = []; roster = [];
-  if (realtimeChannel){ sb.removeChannel(realtimeChannel); realtimeChannel = null; }
+  dropRealtime();
+  showSyncFail(false);
   goLogin();
 }
 document.getElementById('logoutBtn').addEventListener('click', ()=> logout());
@@ -1481,13 +1482,44 @@ async function refreshRoster(){
     roster = data || [];
   }catch(e){ /* leave roster as-is, RLS/network error */ }
 }
+// shown while the job list may be stale; tap to retry
+function showSyncFail(on){
+  let el = document.getElementById('syncFail');
+  if (!el){
+    if (!on) return;
+    el = document.createElement('button');
+    el.id = 'syncFail'; el.type = 'button';
+    el.setAttribute('role', 'status');
+    el.textContent = 'ซิงก์ไม่สำเร็จ · แตะเพื่อลองใหม่';
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:110;border:0;border-radius:999px;padding:10px 16px;background:#AE3A32;color:#fff;font-family:inherit;font-size:13px;font-weight:600;white-space:nowrap;';
+    el.addEventListener('click', ()=> resync(0));
+    document.body.appendChild(el);
+  }
+  el.hidden = !on;
+}
+let jobsReq = 0;   // only the newest request may write: a slow old reply must not bring deleted jobs back
 async function refreshJobs(){
+  const req = ++jobsReq;
   try{
     const { data, error } = await sb.from('jobs').select('*').order('created_at', { ascending:false }).limit(1000);
     if (error) throw error;
+    if (req !== jobsReq) return;
     jobs = groupJobs(data || []);
-  }catch(e){ /* leave jobs as-is */ }
+    showSyncFail(false);
+  }catch(e){ if (req === jobsReq) showSyncFail(true); /* leave jobs as-is */ }
 }
+// re-fetch after sleep / network loss; events arrive in bursts, so debounce
+let resyncTimer = null;
+function resync(delay){
+  clearTimeout(resyncTimer);
+  resyncTimer = setTimeout(()=>{
+    if (!realtimeChannel || !currentUser) return;   // not signed in yet
+    refreshJobs().then(render);
+  }, delay == null ? 400 : delay);
+}
+document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'visible') resync(); });
+window.addEventListener('online', ()=> resync());
+window.addEventListener('pageshow', e=>{ if (e.persisted) resync(); });
 async function refreshAll(){
   document.getElementById('liveStatus').innerHTML = '<span class="live-dot"></span>กำลังโหลด...';
   await Promise.all([refreshRoster(), refreshJobs()]);
@@ -1495,13 +1527,34 @@ async function refreshAll(){
   render();
 }
 
+let rtSeq = 0, rtRetryTimer = null, rtRetries = 0;
+// clear the reference first so the CLOSED status of a channel we remove is ignored
+function dropRealtime(){
+  clearTimeout(rtRetryTimer); rtRetryTimer = null;
+  const old = realtimeChannel; realtimeChannel = null;
+  if (old) sb.removeChannel(old);
+}
+function onRealtimeStatus(channel, status){
+  if (channel !== realtimeChannel) return;
+  if (status === 'SUBSCRIBED'){
+    if (rtRetries){ rtRetries = 0; resync(); }      // catch up on changes missed while down
+    clearTimeout(rtRetryTimer); rtRetryTimer = null;
+    return;
+  }
+  if (status !== 'CHANNEL_ERROR' && status !== 'TIMED_OUT' && status !== 'CLOSED') return;
+  if (rtRetryTimer) return;
+  const wait = Math.min(60000, 2000 * 2 ** rtRetries++);
+  rtRetryTimer = setTimeout(()=>{ rtRetryTimer = null; wireRealtime(); resync(); }, wait);
+}
 function wireRealtime(){
-  if (realtimeChannel) sb.removeChannel(realtimeChannel);
-  realtimeChannel = sb.channel('jobs-changes-'+ (currentUser?currentUser.id:'anon'))
+  dropRealtime();
+  // unique topic: removeChannel is async and the client reuses a channel with the same name
+  const channel = sb.channel('jobs-changes-'+ (currentUser?currentUser.id:'anon') + '-' + (++rtSeq))
     .on('postgres_changes', {event:'*', schema:'public', table:'jobs'}, () => refreshJobs().then(render))
     .on('postgres_changes', {event:'*', schema:'public', table:'employees'}, () => refreshRoster().then(render))
     .on('postgres_changes', {event:'*', schema:'public', table:'staff_scope'}, () => loadMyScope().then(()=>{ buildNav(); refreshRoleBadge(); render(); }))
-    .subscribe();
+  realtimeChannel = channel;
+  channel.subscribe(status => onRealtimeStatus(channel, status));
 }
 
 // ================= BOOT =================

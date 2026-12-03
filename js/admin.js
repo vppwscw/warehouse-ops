@@ -2268,6 +2268,7 @@ function renderDeptAdmin(){
         <td><span class="status-badge ${on?'approved':'rejected'}">${on?'ใช้งาน':'ปิดใช้งาน'}</span></td>
         <td>
           <button type="button" class="mini-btn" data-dept-view="${esc(key)}" aria-label="ดูแม่แบบงานแผนก ${esc(d.name)} (${nTpl})">ดูแม่แบบ (${nTpl})</button>
+          <button type="button" class="mini-btn" data-dept-members="${esc(key)}" aria-label="สมาชิกที่มีสิทธิ์แผนก ${esc(d.name)} (${u.inScope})">สมาชิก (${u.inScope})</button>
           <button type="button" class="mini-btn approve" data-dept-save="${esc(key)}">บันทึก</button>
           <button type="button" class="mini-btn ${on?'reject':'approve'}" data-dept-toggle="${esc(key)}" data-next="${on?'false':'true'}">${on?'ปิดใช้งาน':'เปิดใช้งาน'}</button>
           ${u.total ? '' : `<button type="button" class="mini-btn reject" data-dept-del="${esc(key)}">ลบถาวร</button>`}
@@ -2279,6 +2280,100 @@ function renderDeptAdmin(){
     refreshColorHint(document.querySelector(`[data-dept-color="${key}"]`), document.querySelector(`[data-dept-color-hint="${key}"]`));
   });
 }
+// ---------- dept scope members: who holds this (warehouse × dept) in staff_scope ----------
+// Scope only matters for non-ADMIN, non-LV5 accounts (ADMIN/LV5 see every warehouse).
+let deptMembersKey = null;
+let deptMembersSel = new Set();
+const usesScope = p => !!p && !isAdminP(p) && lvOf(p) < 5;
+function deptMembersOpen(key){
+  if (!profile || profile.role !== 'ADMIN') return;
+  deptMembersKey = key; deptMembersSel = new Set();
+  const q = document.getElementById('dmmSearch'); if (q) q.value = '';
+  renderDeptMembers();
+  document.getElementById('deptMembersModal').hidden = false;
+  setTimeout(()=>document.getElementById('dmmSearch').focus(), 30);
+}
+function deptMembersClose(){ deptMembersKey = null; document.getElementById('deptMembersModal').hidden = true; }
+function renderDeptMembers(){
+  if (!deptMembersKey) return;
+  const [wh, code] = deptMembersKey.split(':');
+  const d = DEPT_ROWS.find(x=>x.warehouse===wh && x.code===code) || { name:code };
+  const rows = scopes.filter(s=>s.warehouse===wh && s.department===code);
+  const have = new Set(rows.map(s=>s.profile_id));
+  document.getElementById('dmmHead').innerHTML =
+    `<h3>สมาชิกแผนก ${esc(code)}${d.name && d.name!==code ? ' · '+esc(d.name) : ''}</h3><div class="dm-sub">${esc(WH_PLAIN[wh]||wh)} · ${rows.length} บัญชี</div>`;
+  const mem = rows.map(s=>({ s, u: users.find(x=>x.id===s.profile_id) }))
+    .sort((a,b)=>String((a.u&&a.u.full_name)||'').localeCompare(String((b.u&&b.u.full_name)||''),'th'));
+  document.getElementById('dmmList').innerHTML = mem.length ? mem.map(({s,u})=>{
+    const on = u && u.active !== false;
+    return `<div class="dm-task${on?'':' row-inactive'}"><span class="dm-task-name">${u ? esc(u.full_name||'(ไม่มีชื่อ)') : '(ไม่พบบัญชี)'}</span>
+      <span class="dm-task-unit mono">${u && u.employee_code ? esc(u.employee_code) : '–'}</span>
+      <span class="dm-task-unit">${u ? esc(posLabel(u)) : '–'}</span>
+      <span class="status-badge ${on?'approved':'rejected'}">${on?'ใช้งาน':'ปิดใช้งาน'}</span>
+      <button type="button" class="mini-btn reject" data-dmm-del="${esc(s.id)}">ลบ</button></div>`;
+  }).join('') : '<p class="empty-note">ยังไม่มีบัญชีที่มีสิทธิ์แผนกนี้</p>';
+  const q = (document.getElementById('dmmSearch').value||'').trim().toLowerCase();
+  const cand = users.filter(u=>u.active!==false && usesScope(u) && !have.has(u.id)
+      && (!q || (u.full_name||'').toLowerCase().includes(q) || (u.employee_code||'').toLowerCase().includes(q)))
+    .sort((a,b)=>String(a.full_name||'').localeCompare(String(b.full_name||''),'th'));
+  deptMembersSel = new Set([...deptMembersSel].filter(id=>!have.has(id)));
+  document.getElementById('dmmCand').innerHTML = cand.length ? cand.map(u=>
+    `<label class="dept-cb"><input type="checkbox" data-dmm-pick="${esc(u.id)}"${deptMembersSel.has(u.id)?' checked':''}> ${esc(u.full_name||'(ไม่มีชื่อ)')} <span class="td-sub">${esc(u.employee_code||'')} · ${esc(posLabel(u))}</span></label>`
+  ).join('') : '<p class="empty-note">ไม่พบบัญชีที่เพิ่มได้</p>';
+  const btn = document.getElementById('dmmAddBtn');
+  btn.textContent = `เพิ่มที่เลือก (${deptMembersSel.size})`; btn.disabled = !deptMembersSel.size;
+}
+async function reloadDeptMembers(){
+  await refreshScopes();
+  renderDeptAdmin(); renderDeptMembers();
+  if (typeof renderUsersTable === 'function') try{ renderUsersTable(); }catch(e){}
+}
+async function deptMembersAdd(){
+  if (!profile || profile.role !== 'ADMIN' || !deptMembersKey || !deptMembersSel.size) return;
+  const [wh, code] = deptMembersKey.split(':');
+  const ids = [...deptMembersSel].filter(id=>!scopes.some(s=>s.profile_id===id && s.warehouse===wh && s.department===code));
+  if (!ids.length) return;
+  const btn = document.getElementById('dmmAddBtn'); btn.disabled = true;
+  const { data, error } = await sb.from('staff_scope')
+    .insert(ids.map(id=>({ profile_id:id, warehouse:wh, department:code, created_by: currentUser.id }))).select('id');
+  if (error){ toast('เพิ่มไม่สำเร็จ: ' + mapDbError(error)); btn.disabled = false; return; }
+  const got = Array.isArray(data) ? data.length : 0;
+  deptMembersSel = new Set();
+  if (got >= ids.length) toast(`เพิ่ม ${got} บัญชีแล้ว`, 'ok');
+  else toast(`เพิ่มได้ ${got} จาก ${ids.length} บัญชี — ตรวจสิทธิ์แล้วลองใหม่`);
+  await reloadDeptMembers();
+}
+async function deptMembersDel(scopeId){
+  if (!profile || profile.role !== 'ADMIN') return;
+  const s = scopes.find(x=>x.id===scopeId); if (!s) return;
+  const u = users.find(x=>x.id===s.profile_id);
+  const go = await confirmModal(`ลบ "${(u&&u.full_name)||'บัญชีนี้'}" ออกจากสิทธิ์แผนก ${s.department} (${WH_PLAIN[s.warehouse]||s.warehouse})?\nไม่กระทบบัญชีอื่น · เพิ่มกลับได้`, { danger:true, yes:'ลบสิทธิ์', title:'ลบสิทธิ์แผนก?' });
+  if (!go) return;
+  const { data, error } = await sb.from('staff_scope').delete().eq('id', scopeId).select('id');
+  if (error){ toast('ลบไม่สำเร็จ: ' + mapDbError(error)); return; }
+  const ok = delCountOk(data, 1);
+  await reloadDeptMembers();
+  if (ok) toast('ลบสิทธิ์แล้ว', 'ok');
+}
+document.addEventListener('click', e=>{
+  const o = e.target.closest('[data-dept-members]');
+  if (o){ deptMembersOpen(o.dataset.deptMembers); return; }
+  if (e.target.closest('#dmmClose') || e.target.id === 'deptMembersModal'){ deptMembersClose(); return; }
+  const del = e.target.closest('[data-dmm-del]');
+  if (del){ deptMembersDel(del.dataset.dmmDel); return; }
+  if (e.target.closest('#dmmAddBtn')){ deptMembersAdd(); return; }
+});
+document.addEventListener('change', e=>{
+  const c = e.target.closest && e.target.closest('[data-dmm-pick]');
+  if (!c) return;
+  if (c.checked) deptMembersSel.add(c.dataset.dmmPick); else deptMembersSel.delete(c.dataset.dmmPick);
+  const btn = document.getElementById('dmmAddBtn'); btn.textContent = `เพิ่มที่เลือก (${deptMembersSel.size})`; btn.disabled = !deptMembersSel.size;
+});
+document.addEventListener('input', e=>{ if (e.target.id === 'dmmSearch') renderDeptMembers(); });
+document.addEventListener('keydown', e=>{
+  const m = document.getElementById('deptMembersModal');
+  if (e.key === 'Escape' && m && !m.hidden && document.getElementById('confirmModal').hidden) deptMembersClose();
+});
 async function reloadDeptsEverywhere(){
   await loadDepartments();
   buildDeptChips();

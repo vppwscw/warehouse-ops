@@ -417,6 +417,20 @@
     </div>
   </div>
 </div>
+<div class="modal-overlay" id="deptMembersModal" hidden>
+  <div class="modal dm-card" role="dialog" aria-modal="true" aria-labelledby="dmmHead">
+    <div class="dm-head" id="dmmHead"></div>
+    <div class="dm-body"><div id="dmmList"></div>
+      <div class="dm-group-head"><span>เพิ่มบัญชีเข้าแผนกนี้</span></div>
+      <input type="search" id="dmmSearch" placeholder="ค้นหาชื่อ / รหัสพนักงาน" aria-label="ค้นหาบัญชี" style="width:100%;margin:6px 0">
+      <div id="dmmCand" style="max-height:200px;overflow:auto"></div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn-sm" id="dmmClose">ปิด</button>
+      <button type="button" class="btn-sm primary" id="dmmAddBtn" disabled>เพิ่มที่เลือก (0)</button>
+    </div>
+  </div>
+</div>
 <div class="modal-overlay" id="addTaskModal" hidden>
   <div class="modal">
     <h3>เพิ่มแม่แบบงาน</h3>
@@ -493,6 +507,6 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="js/supabase-config.js?v=4"></script>
 <script src="js/anim.js?v=1"></script>
-<script src="js/admin.js?v=97"></script>
+<script src="js/admin.js?v=98"></script>
 </body>
 </html>

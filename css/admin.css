@@ -1116,7 +1116,7 @@ html.sb-rail .rail-toggle svg{transform:rotate(180deg);}
 .skv .dtb .dd{max-width:120px;overflow:hidden;text-overflow:ellipsis}.skv .dtb .dd span{display:inline-block;max-width:66px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 .skv .dtb th{padding:2px 1px;font-size:10px}
 #view-skillmatrix.active{display:block;min-width:0}
-@media (min-width:1024px){
+@media (min-width:1280px){
   .main:not(.has-state):has(#view-skillmatrix.active){height:100vh;display:flex;flex-direction:column;padding:16px 16px 12px;overflow:hidden}
   .main:not(.has-state):has(#view-skillmatrix.active) .pagehead,
   .main:not(.has-state):has(#view-skillmatrix.active) .filterbar{flex:none;margin-bottom:12px}
@@ -1125,11 +1125,11 @@ html.sb-rail .rail-toggle svg{transform:rotate(180deg);}
   #skillMatrixWrap>.skv{display:grid;min-height:0;grid-template-rows:minmax(0,1fr)}
   .skv .skmain{min-height:0}
 }
-@media (max-width:1023px){
+@media (max-width:1279px){
   .skv .skmain{grid-template-columns:minmax(0,1fr)}
   .skv .skview{grid-template-rows:none!important}
   .skv .skview>*,.skv .kpis>*,.skv .row2>*{grid-column:1/-1!important}
-  .skv .skpanel{min-height:180px}.skv .pb{overflow:auto}
+  .skv .skpanel{min-height:180px}.skv .pb{overflow:auto}.skv .skpanel{overflow:auto}
   .skv .skmain>.skpanel{max-height:360px}
   .skv #skPv .skpanel .pb svg{min-height:260px}
 }

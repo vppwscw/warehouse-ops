@@ -533,7 +533,7 @@ const VIEW_FILTERS = {
   tasks:     ['wh','dept','search'],
   positions: [],
   employees: ['wh','dept','search'],
-  skillmatrix: ['wh','dept','search'],
+  skillmatrix: [],   // the Skill page has its own warehouse tabs, search and dept chips
   users:     [],   // users view has its own search + tabs
 };
 function syncFilterbar(){
@@ -2399,90 +2399,364 @@ function renderEmployeesTable(closed){
   }).join('');
 }
 
-// ---------- Skill Matrix — ใครมีสกิลอะไรบ้าง (แต้ม = จำนวนครั้งที่เคยทำสำเร็จ) ----------
-// A grid-of-everyone table reads as a wall of tiny bars — no single person
-// stands out. This is one SCORECARD per person instead (avatar, total-points
-// KPI, then a real bar chart of just *their* skills) — same shape as the
-// employee detail panel's own "งานตามคลัง/งานตามแผนก" cards, reusing hbars().
-// Bars are scaled against that person's own best skill, so within one card
-// the chart genuinely measures *them* — their strongest skill always reads
-// as the longest bar, exactly the "วัดตัวตนระดับบุคคล" framing.
+// ---------- Skill page v4 — ใครมีสกิลอะไรบ้าง (แต้ม = จำนวนครั้งที่เคยทำ) ----------
+// Roster (tabs คลัง A/B, search, dept chips) on the left; "ภาพรวมทีม" or one
+// person's view on the right. All numbers come from the live `jobs`, `roster`,
+// `taskList` and department config already loaded for the other views — nothing
+// is fetched here. The view owns its own warehouse/search state (the global
+// filter bar is hidden for this view), so it never touches whFilter/deptFilter.
+// Levels are by times done: 1–2 เริ่มต้น · 3–5 ปฏิบัติได้ · 6–10 ชำนาญ · 11+ เชี่ยวชาญ
+// (same cut-offs the old heatmap used); 0 = no level, shown as a muted "—".
+const SK_LV_START = [0,1,3,6,11];
+const SK_LV_NAME  = ['—','เริ่มต้น','ปฏิบัติได้','ชำนาญ','เชี่ยวชาญ'];
+const SK_LV_COL   = ['var(--heat-0)','var(--heat-1)','var(--heat-2)','var(--heat-3)','var(--heat-4)'];
+const SK_GROUP_ORDER = ['งานหลัก','งานเสริม'];
+const SK = { wh:null, sel:null, q:'', dp:'', sort:'cov', sig:'', lastFocus:null, bound:false };
+let skM = null;
+const skLv = n => n>=11 ? 4 : n>=6 ? 3 : n>=3 ? 2 : n>=1 ? 1 : 0;
+const skGroupLv = a => a<.5 ? 0 : a<1.5 ? 1 : a<2.5 ? 2 : a<3.5 ? 3 : 4;
+const skPct = v => Math.round(v*100);
+const skAvg = (a,f) => a.reduce((s,x)=>s+f(x),0)/(a.length||1);
+const skEl  = id => document.getElementById(id);
+const skSplit = k => { const i = k.indexOf('|'); return i < 0 ? [k, ''] : [k.slice(0,i), k.slice(i+1)]; };
+const skAgo = iso => {
+  if (!iso) return '—';
+  const x = Math.round((Date.parse(todayISO()+'T00:00:00Z') - Date.parse(iso+'T00:00:00Z'))/864e5);
+  return x<=0 ? 'วันนี้' : x+' วันที่แล้ว';
+};
+const skPill = l => l ? `<span class="skpill lv${l}">${SK_LV_NAME[l]}</span>` : `<span style="color:var(--ink-3)">—</span>`;
+const skCol = (c, wh) => esc(deptColor(c, wh));
+const skKpi = (l,v,u,s) => `<div class="kpi"><div class="l">${l}</div><div class="v num">${v}<small>${u}</small></div><div class="s">${s}</div></div>`;
+
+function skProfile(e, W, cnt, last){
+  const c = cnt[e.name] || {}, l = last[e.name] || {};
+  const rows = W.T.map(t => { const n = c[t.id] || 0; return { t, g:taskGroupOf(t), n, lv:skLv(n), last:l[t.id] || null }; });
+  const total = rows.reduce((a,r)=>a+r.n, 0), done = rows.filter(r=>r.lv>0).length, mast = rows.filter(r=>r.lv>=3).length;
+  const depts = W.depts.map(d => { const rr = rows.filter(r=>r.t.department===d); return { code:d, score: rr.length ? rr.reduce((a,r)=>a+r.lv,0)/(4*rr.length) : 0 }; });
+  return { e, W, rows, total, done, mast, cov: W.T.length ? done/W.T.length : 0, depts };
+}
+function skBuildModel(){
+  const mine = myWhList();
+  const whs = WH_KEYS.filter(w => mine.includes(w));
+  const cnt = {}, last = {};
+  jobs.forEach(j => {
+    const d = (j.details && j.details.date) || '';
+    (j.crew||[]).forEach(n => {
+      (cnt[n] = cnt[n] || {})[j.task_id] = ((cnt[n]||{})[j.task_id] || 0) + 1;
+      if (d){ const l = (last[n] = last[n] || {}); if (!l[j.task_id] || d > l[j.task_id]) l[j.task_id] = d; }
+    });
+  });
+  // same "people" rule as the other views: roster names + anyone who appears in a job crew
+  const people = new Map();
+  roster.forEach(r => people.set(r.name, { name:r.name, department:r.department, warehouse:r.warehouse }));
+  jobs.forEach(j => (j.crew||[]).forEach(n => { if (!people.has(n)) people.set(n, { name:n, department:j.department, warehouse:j.warehouse }); }));
+  const byWh = {};
+  whs.forEach(w => {
+    const T = taskList.filter(t => t.active !== false && t.warehouse === w);
+    const dk = deptKeysFor(w), dset = [...new Set(T.map(t=>t.department))];
+    const depts = [...dk.filter(d=>dset.includes(d)), ...dset.filter(d=>!dk.includes(d))];
+    const gset = [...new Set(T.map(taskGroupOf))];
+    const groups = [...SK_GROUP_ORDER.filter(g=>gset.includes(g)), ...gset.filter(g=>!SK_GROUP_ORDER.includes(g)).sort((a,b)=>a.localeCompare(b,'th'))];
+    byWh[w] = { T, depts, groups };
+  });
+  const P = [...people.values()].filter(p => byWh[p.warehouse]).map(p => skProfile(p, byWh[p.warehouse], cnt, last));
+  return { whs, cnt, last, byWh, P };
+}
+const skTeam = () => skM.P.filter(p => p.e.warehouse === SK.wh);
+const skCap  = t => skM.P.filter(p => p.e.warehouse === t.warehouse && ((skM.cnt[p.e.name]||{})[t.id] || 0) >= 1);
+const skN    = (p, t) => (skM.cnt[p.e.name]||{})[t.id] || 0;
+function skGroupsOf(p){
+  const out = [];
+  p.W.depts.forEach(c => p.W.groups.forEach(g => {
+    const rr = p.rows.filter(r => r.t.department===c && r.g===g);
+    if (!rr.length) return;
+    const a = skAvg(rr, r=>r.lv);
+    out.push({ c, g, rr, lv:skGroupLv(a), avg:a, cov: rr.filter(r=>r.lv>0).length/rr.length, done: rr.filter(r=>r.lv>0).length, n: rr.reduce((s,r)=>s+r.n,0) });
+  }));
+  return out;
+}
+
+// ---------- shell + roster ----------
+const SK_SHELL = `<div class="skv" data-wh="A">
+  <div class="skmain">
+    <aside class="skpanel" aria-label="รายชื่อพนักงาน">
+      <nav class="sktabs" role="tablist" aria-label="เลือกคลังสินค้า" id="skTabs"></nav>
+      <div class="rsearch"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input id="skQ" type="search" placeholder="ค้นหาชื่อ" aria-label="ค้นหาชื่อ" autocomplete="off"></div>
+      <div class="chips" id="skChips" role="group" aria-label="กรองแผนก"></div>
+      <div class="rbar"><span class="num" id="skCount"></span><div class="sort" role="group" aria-label="เรียงลำดับ"><button type="button" data-sort="cov">ครอบคลุม ↓</button><button type="button" data-sort="name">ชื่อ</button></div></div>
+      <div class="rlist" id="skList"></div>
+    </aside>
+    <section id="skContent" style="min-width:0;min-height:0;display:grid"></section>
+  </div>
+  <div id="skModal" role="dialog" aria-modal="true" aria-labelledby="skMtitle"><div class="dlg" id="skDlg"></div></div>
+</div>`;
+
+function skRenderTabs(){
+  skEl('skTabs').innerHTML = skM.whs.map(w => `<button type="button" class="sktab ${SK.wh===w?'on':''}" role="tab" aria-selected="${SK.wh===w}" data-wh="${esc(w)}">${esc(WH_PLAIN[w]||w)}<small class="num">${skM.P.filter(p=>p.e.warehouse===w).length}</small></button>`).join('');
+  skEl('skTabs').style.gridTemplateColumns = `repeat(${skM.whs.length||1},1fr)`;
+  document.querySelector('#skillMatrixWrap .skv').dataset.wh = SK.wh;
+}
+function skRenderRoster(){
+  const W = skM.byWh[SK.wh], q = SK.q.toLowerCase();
+  const base = skTeam().filter(p => !q || p.e.name.toLowerCase().includes(q));
+  const nOf = c => base.filter(p => !c || p.e.department===c).length;
+  skEl('skChips').style.gridTemplateColumns = `1.25fr repeat(${W.depts.length},1fr)`;
+  skEl('skChips').innerHTML = [['','ทั้งหมด','ทุกแผนก']].concat(W.depts.map(d=>[d,d,deptName(d,SK.wh)])).map(([c,l,tt]) =>
+    `<button type="button" class="skchip ${SK.dp===c?'on':''}" data-dp="${esc(c)}" aria-pressed="${SK.dp===c}" title="${esc(tt)}">${esc(l)}<b class="num">${nOf(c)}</b></button>`).join('');
+  document.querySelectorAll('#skillMatrixWrap .sort button').forEach(b => b.classList.toggle('on', b.dataset.sort===SK.sort));
+  const list = base.filter(p => !SK.dp || p.e.department===SK.dp);
+  SK.sort==='name' ? list.sort((a,b)=>a.e.name.localeCompare(b.e.name,'th')) : list.sort((a,b)=>b.cov-a.cov || b.total-a.total || a.e.name.localeCompare(b.e.name,'th'));
+  skEl('skCount').textContent = list.length + ' คน';
+  const ov = `<button type="button" class="rrow ${SK.sel?'':'sel'}" data-ov="1" aria-current="${SK.sel?'false':'true'}"><span class="av ov"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></span><span class="nmw"><span class="nm">ภาพรวมทีม</span></span><span class="pc"><span class="num">${skTeam().length}</span></span></button>`;
+  skEl('skList').innerHTML = ov + (list.length ? list.map(p => { const e = p.e;
+    return `<button type="button" class="rrow ${e.name===SK.sel?'sel':''}" data-id="${esc(e.name)}" title="${esc(e.name)} · ${esc(deptName(e.department,e.warehouse))} · ครอบคลุม ${skPct(p.cov)}%"><span class="av" style="background:${skCol(e.department,e.warehouse)}">${esc(e.name.trim().charAt(0))}</span>
+    <span class="nmw"><span class="nm">${esc(e.name)}</span><span class="dc">${esc(e.department||'')}</span></span>
+    <span class="pc"><span class="num">${skPct(p.cov)}%</span><span class="mb"><i style="width:${skPct(p.cov)}%"></i></span></span></button>`; }).join('') : '<div class="empty">ไม่พบพนักงานที่ตรงกับตัวกรอง</div>');
+}
+
+// ---------- team overview ----------
+function skOverview(){
+  const W = skM.byWh[SK.wh], wh = SK.wh, tm = skTeam(), T = W.T, N = tm.length, N1 = N || 1;
+  const totalCnt = tm.reduce((s,p)=>s+p.total,0);
+  const risk = T.filter(t=>skCap(t).length<=1).sort((a,b)=>skCap(a).length-skCap(b).length);
+  const seniors = tm.filter(p=>p.mast>=3).length;
+  const cells = tm.flatMap(p=>p.rows), cd = cells.filter(r=>r.lv>0), dist = [1,2,3,4].map(l=>cd.filter(r=>r.lv===l).length);
+  const gAgg = [];
+  W.depts.forEach(c => W.groups.forEach(g => {
+    const ts = T.filter(t=>t.department===c && taskGroupOf(t)===g);
+    if (!ts.length) return;
+    const nt = ts.length, pp = tm.map(p => p.rows.filter(r=>r.t.department===c && r.g===g).filter(r=>r.lv>0).length);
+    gAgg.push({ c, g, nt, full:pp.filter(x=>x===nt).length, part:pp.filter(x=>x>0&&x<nt).length });
+  }));
+  const top = tm.slice().sort((a,b)=>b.cov-a.cov||b.total-a.total).slice(0,5);
+  const need = T.map(t => ({ t, low: tm.filter(p=>skN(p,t)<3).length })).sort((a,b)=>b.low-a.low||a.t.name.localeCompare(b.t.name,'th')).slice(0,5);
+  const dtag = c => `<b class="dtag" style="--dc:${skCol(c,wh)}">${esc(c)}</b>`;
+  const gcols = W.groups.length || 1;
+  skEl('skContent').innerHTML = `<div class="skview" id="skOv">
+   <div class="kpis">
+    ${skKpi('ความครอบคลุมทักษะเฉลี่ย', skPct(skAvg(tm,p=>p.cov)), '%', 'งานที่ปฏิบัติได้ ÷ งานทั้งหมด')}
+    ${skKpi('พนักงานในคลัง', N, 'คน', 'ครอบคลุม '+W.depts.length+' แผนก')}
+    ${skKpi('ปฏิบัติรวม', totalCnt, 'ครั้ง', 'จากงานที่บันทึกไว้')}
+    ${skKpi('ผู้ชำนาญหลายงาน', seniors, 'คน', 'ชำนาญขึ้นไป ≥ 3 งาน')}
+    ${skKpi('งานเสี่ยง', risk.length, 'งาน', risk.length ? 'ผู้ปฏิบัติได้ ≤ 1 คน · ต้องวางแผนสำรอง' : 'ไม่มีงานเสี่ยง')}
+   </div>
+   <div class="row2" style="grid-template-columns:minmax(0,1.1fr) minmax(0,1.25fr) minmax(0,.95fr)">
+    <section class="skpanel"><div class="ph"><h2>ความครอบคลุมทักษะรายกลุ่มงาน</h2></div><div class="pb hm">
+      <p class="cap">จำนวนคนในคลังที่ทำงานย่อยในกลุ่มได้ครบทุกงาน</p>
+      <div class="hmg" style="grid-template-columns:76px repeat(${gcols},minmax(0,1fr));grid-template-rows:auto repeat(${W.depts.length||1},minmax(0,1fr))"><span></span>${W.groups.map(g=>`<b class="hh">${esc(g)}</b>`).join('')}
+      ${W.depts.map(c => `<div class="rh"><b>${esc(deptName(c,wh))}</b><small>${esc(c)}</small></div>` + W.groups.map(g => {
+        const a = gAgg.find(x=>x.c===c && x.g===g);
+        if (!a) return '<div class="tl na">ไม่มีงานกลุ่มนี้</div>';
+        const r = N ? a.full/N : 0, lv = r>=.67 ? 3 : r>=.34 ? 2 : 1;
+        return `<button type="button" class="tl l${lv}" data-og="${esc(c)}|${esc(g)}" aria-label="${esc(deptName(c,wh))} ${esc(g)} ทำได้ครบ ${a.full} จาก ${N} คน ดูงานย่อย"><span class="big num">${a.full}<em> / ${N} คน</em></span><span class="sb">${a.part} คนทำได้บางส่วน</span></button>`;
+      }).join('')).join('')}
+      </div>
+      <div class="hlg"><span>คนที่ทำได้ครบ:</span><span><i class="l1"></i>น้อย</span><span><i class="l2"></i>ปานกลาง</span><span><i class="l3"></i>มาก</span></div>
+    </div></section>
+    <section class="skpanel"><div class="ph"><h2>การกระจายระดับทักษะ</h2></div><div class="pb lvsb">
+      <p class="cap">นับเฉพาะคู่ พนักงาน × งานย่อย ที่มีการปฏิบัติแล้ว (${cd.length} คู่)</p>
+      <div class="lvcols">${dist.map((n,i)=>{ const l = i+1; return `<div class="lvc" role="button" tabindex="0" data-lv="${l}" style="--lc:${SK_LV_COL[l]}" title="ดูรายชื่อ ${SK_LV_NAME[l]}"><span class="ln">${SK_LV_NAME[l]}</span><b class="lvv num">${skPct(cd.length?n/cd.length:0)}<small>%</small></b><span class="lk num">${n} คู่</span></div>`; }).join('')}</div>
+      <table class="dtb"><thead><tr><th>แผนก</th>${SK_LV_NAME.slice(1).map(n=>`<th class="r">${n}</th>`).join('')}</tr></thead><tbody>
+      ${W.depts.map(c => { const cc = cd.filter(r=>r.t.department===c); return `<tr><td class="dd">${dtag(c)} <span>${esc(deptName(c,wh))}</span></td>${[1,2,3,4].map(l => { const f = cc.length ? cc.filter(r=>r.lv===l).length/cc.length : 0; return `<td class="hc num" data-lv="${l}|${esc(c)}" style="--lc:${SK_LV_COL[l]};--t:${Math.round(8+Math.min(1,f/.6)*47)}%" title="${esc(deptName(c,wh))} · ${SK_LV_NAME[l]} ${skPct(f)}% · คลิกดูรายชื่อ">${skPct(f)}</td>`; }).join('')}</tr>`; }).join('')}
+      </tbody></table>
+    </div></section>
+    <section class="skpanel"><div class="ph"><h2>พนักงานที่มีทักษะโดดเด่น</h2><span class="hint">5 อันดับแรก</span></div><div class="pb" style="padding:4px 8px">
+      <table><thead><tr><th>#</th><th>ชื่อ</th><th class="r">ครอบคลุม</th><th class="r">ครั้ง</th></tr></thead><tbody>
+      ${top.map((p,i)=>`<tr><td class="num">${i+1}</td><td><button type="button" class="lnk" data-pick="${esc(p.e.name)}">${esc(p.e.name)}</button></td><td class="r num">${skPct(p.cov)}%</td><td class="r num">${p.total}</td></tr>`).join('')}
+      </tbody></table></div></section>
+   </div>
+   <div class="row2" style="grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)">
+    <section class="skpanel"><div class="ph"><h2>งานเสี่ยง — มีผู้ปฏิบัติได้ไม่เกิน 1 คน</h2><span class="hint">${risk.length} งาน</span></div><div class="pb" style="padding:4px 8px">
+      ${risk.length ? `<table><thead><tr><th>งาน</th><th>แผนก</th><th class="r">ผู้ปฏิบัติได้</th><th>สถานะ</th></tr></thead><tbody>
+      ${risk.slice(0,5).map(t => { const c = skCap(t); return `<tr><td>${esc(t.name)}</td><td>${dtag(t.department)}</td><td class="r num">${c.length}${c[0] ? ' · <button type="button" class="lnk" data-pick="'+esc(c[0].e.name)+'">'+esc(c[0].e.name.split(' ')[0])+'</button>' : ''}</td><td>${c.length===0 ? '<span class="tag crit">ไม่มีผู้ปฏิบัติได้</span>' : '<span class="tag warn">เสี่ยง</span>'}</td></tr>`; }).join('')}
+      </tbody></table>` : '<div class="empty">ทุกงานมีผู้ปฏิบัติได้อย่างน้อย 2 คน</div>'}
+    </div></section>
+    <section class="skpanel"><div class="ph"><h2>ความต้องการฝึกอบรม</h2><span class="hint">งานที่คนยังไม่ถึงระดับปฏิบัติได้มากที่สุด</span></div><div class="pb" style="padding:4px 8px">
+      <table><thead><tr><th>งาน</th><th class="r">ต้องพัฒนา</th><th style="width:80px"></th></tr></thead><tbody>
+      ${need.map(x=>`<tr><td>${esc(x.t.name)}</td><td class="r num">${x.low}/${N} คน</td><td><div class="bar"><i style="width:${skPct(x.low/N1)}%;background:var(--warn)"></i></div></td></tr>`).join('')}
+      </tbody></table></div></section>
+   </div></div>`;
+}
+
+// ---------- individual ----------
+function skRadar(p, tmv, e){
+  const W = 520, H = 340, cx = 260, cy = 170, R = 104, N = p.W.depts.length, wh = e.warehouse;
+  const ang = i => -Math.PI/2 + i*2*Math.PI/N, pt = (i,f) => [cx+R*f*Math.cos(ang(i)), cy+R*f*Math.sin(ang(i))];
+  const poly = a => a.map((f,i)=>pt(i,f).map(x=>x.toFixed(1)).join(',')).join(' ');
+  const rings = [.25,.5,.75,1].map(f=>`<polygon points="${poly(p.W.depts.map(()=>f))}" fill="none" stroke="rgba(20,24,29,${f===1?.3:.12})" stroke-width="${f===1?1.6:1}"/>`).join('');
+  const rl = [25,50,75,100].map(v=>`<text x="${cx+5}" y="${(cy-R*v/100+3).toFixed(1)}" font-size="9.5" style="fill:var(--ink-3)">${v}</text>`).join('');
+  const axes = p.W.depts.map((_,i)=>{ const [x,y] = pt(i,1); return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(20,24,29,.12)"/>`; }).join('');
+  const v = p.depts.map(d=>d.score);
+  const dots = v.map((f,i)=>{ const [x,y] = pt(i,f); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" style="fill:${skCol(p.W.depts[i],wh)}" stroke="#fff" stroke-width="2.5"/>`; }).join('');
+  const tdots = tmv.map((f,i)=>{ const [x,y] = pt(i,f); return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.8" style="fill:var(--ink-2)"/>`; }).join('');
+  const lab = p.W.depts.map((c,i)=>{
+    const [x,y] = pt(i,1), val = skPct(v[i]), own = c===e.department, a = ang(i), co = Math.cos(a), si = Math.sin(a);
+    const anc = co>.3 ? 'start' : co<-.3 ? 'end' : 'middle', dx = co>.3 ? 14 : co<-.3 ? -14 : 0;
+    const top = si<-.5, bot = si>.45;
+    const ny = top ? y-34 : bot ? y+22 : y-4, vy = top ? y-9 : bot ? y+48 : y+22, lx = (x+dx).toFixed(1);
+    return `<text x="${lx}" y="${ny.toFixed(1)}" text-anchor="${anc}" font-size="12.5" font-weight="600" style="fill:var(--ink)">${esc(c)} <tspan font-weight="400" style="fill:var(--ink-2)">${esc(deptName(c,wh))}</tspan>${own?'<tspan style="fill:var(--warn)" font-size="11"> · หลัก</tspan>':''}</text><text x="${lx}" y="${vy.toFixed(1)}" text-anchor="${anc}" font-size="26" font-weight="700" style="fill:${skCol(c,wh)}" class="num">${val}%</text>`; }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block" role="img" aria-label="เรดาร์ระดับทักษะรายแผนก"><defs><radialGradient id="skRg" cx="50%" cy="50%" r="60%"><stop offset="0" stop-color="var(--wh)" stop-opacity=".08"/><stop offset="1" stop-color="var(--wh)" stop-opacity=".28"/></radialGradient></defs>${rings}${axes}${rl}
+   <polygon points="${poly(tmv)}" fill="none" style="stroke:var(--ink-3)" stroke-width="1.6" stroke-dasharray="5 5" stroke-linejoin="round"/>
+   <polygon points="${poly(v)}" style="fill:url(#skRg);stroke:var(--wh-ink)" stroke-width="2.5" stroke-linejoin="round"/>${tdots}${dots}${lab}</svg>`;
+}
+function skPerson(){
+  const p = skM.P.find(x=>x.e.name===SK.sel), e = p.e, wh = e.warehouse, tm = skTeam(), T = p.W.T;
+  const rank = tm.slice().sort((a,b)=>b.cov-a.cov||b.total-a.total).findIndex(x=>x.e.name===e.name)+1;
+  const delta = (v,t) => { const d = t ? (v-t)/t*100 : 0; return `<span class="${d>=0?'up':'dn'}">${d>=0?'▲':'▼'} ${Math.abs(Math.round(d))}%</span> เทียบค่าเฉลี่ยทีม`; };
+  const gs = skGroupsOf(p), main = gs.find(g=>g.c===e.department && g.g===p.W.groups[0]);
+  const tmv = p.W.depts.map((_,i)=>skAvg(tm,x=>x.depts[i].score));
+  const order = gs.filter(g=>g.done>0).sort((a,b)=>(b.c===e.department)-(a.c===e.department));
+  const dev = p.rows.filter(r=>r.t.department===e.department && r.n>0 && r.lv<=1).map(r=>({r,cap:skCap(r.t).length})).sort((a,b)=>a.r.n-b.r.n||a.cap-b.cap).slice(0,4);
+  const dep = p.rows.filter(r=>r.n>=1).map(r=>({r,cap:skCap(r.t)})).filter(x=>x.cap.length<=2).sort((a,b)=>a.cap.length-b.cap.length).slice(0,4);
+  const dn = deptName(e.department, wh);
+  skEl('skContent').innerHTML = `<div class="skview" id="skPv">
+   <div class="skpanel" style="flex-direction:row;align-items:center;gap:12px;padding:8px 16px">
+     <button type="button" class="skbtn pri" id="skBack">← กลับภาพรวม</button>
+     <span class="av" style="width:38px;height:38px;background:${skCol(e.department,wh)}">${esc(e.name.trim().charAt(0))}</span>
+     <div><div style="font-size:16px;font-weight:600">${esc(e.name)}</div><div style="color:var(--ink-3);font-size:12px">${esc(WH_PLAIN[wh]||wh)} · แผนก ${esc(e.department||'–')} ${esc(dn)}</div></div>
+     <span class="sp"></span><span style="color:var(--ink-2)">อันดับความครอบคลุมในคลัง <b class="num" style="font-size:16px;color:var(--ink)">${rank}</b> / ${tm.length}</span>
+   </div>
+   <div class="kpis">
+    ${skKpi('ความครอบคลุมทักษะ', skPct(p.cov), '%', delta(p.cov, skAvg(tm,x=>x.cov)))}
+    ${skKpi('ระดับชำนาญขึ้นไป', p.mast, '/ '+T.length+' งาน', delta(p.mast, skAvg(tm,x=>x.mast)))}
+    ${skKpi('ปฏิบัติรวม', p.total, 'ครั้ง', delta(p.total, skAvg(tm,x=>x.total)))}
+    ${skKpi('ปฏิบัติได้', p.done, '/ '+T.length+' งาน', 'ระดับเริ่มต้นขึ้นไป')}
+    <div class="kpi"><div class="l">ทักษะหลัก (${esc(e.department||'–')}${main?' · '+esc(main.g):''})</div><div style="margin:5px 0 3px">${skPill(main?main.lv:0)}</div><div class="s">ระดับของกลุ่มงานหลักประจำแผนก</div></div>
+   </div>
+   <div class="row2" style="grid-template-columns:minmax(0,1.15fr) minmax(0,1.2fr)">
+    <section class="skpanel"><div class="ph"><h2>ระดับทักษะรายแผนก</h2></div><div class="pb" style="display:flex;flex-direction:column;padding:2px 6px">
+      <div style="flex:1;min-height:0">${skRadar(p,tmv,e)}</div>
+      <div class="lg" style="justify-content:center;margin:0"><span><em style="background:var(--wh)"></em>${esc(e.name.split(' ')[0])}</span><span><em class="avgem" style="width:16px!important;height:0!important;background:none;border-top:2px dashed var(--ink)"></em>ค่าเฉลี่ยทีม ${esc(WH_PLAIN[wh]||wh)}</span><span>ระดับทักษะเฉลี่ย 0–100%</span></div>
+    </div></section>
+    <section class="skpanel"><div class="ph"><h2>ทักษะรายกลุ่มงาน</h2><span class="hint">คลิกแถวเพื่อดูรายละเอียดงานย่อย</span></div><div class="pb" style="padding:0 8px">
+      <table class="gtab"><thead><tr><th>กลุ่มงาน</th><th>ระดับทักษะ</th><th>ความครอบคลุม</th><th class="r">งานที่ปฏิบัติได้</th><th class="r">จำนวนครั้ง</th><th></th></tr></thead><tbody>
+      ${order.map(g=>`<tr class="grow" tabindex="0" role="button" style="--dc:${skCol(g.c,wh)}" data-g="${esc(g.c)}|${esc(g.g)}" aria-label="ดูรายละเอียด ${esc(g.c)} ${esc(g.g)}"><td><span class="skdot"></span><b class="dtag">${esc(g.c)}</b> ${esc(g.g)} <span class="ts">${esc(deptName(g.c,wh))}${g.c===e.department?' · แผนกตัวเอง':''}</span></td><td>${skPill(g.lv)}</td>
+        <td><div class="cvg"><div class="bar"><i style="width:${skPct(g.cov)}%;background:${skCol(g.c,wh)}"></i></div><b class="num">${skPct(g.cov)}%</b></div></td><td class="r num">${g.done}/${g.rr.length}</td><td class="r num">${g.n}</td><td class="go">›</td></tr>`).join('')}
+      </tbody></table>
+    </div></section>
+   </div>
+   <div class="row2" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+    <section class="skpanel"><div class="ph"><h2>ทักษะที่ควรพัฒนา</h2><span class="hint">งานในแผนกที่ยังต่ำกว่าระดับปฏิบัติได้</span></div><div class="pb" style="padding:4px 8px">
+     ${dev.length ? `<table><thead><tr><th>งาน</th><th>ระดับ</th><th class="r">ครั้ง</th><th></th></tr></thead><tbody>${dev.map(x=>`<tr><td>${esc(x.r.t.name)}</td><td>${skPill(x.r.lv)}</td><td class="r num">${x.r.n}</td><td>${x.cap<=1?'<span class="tag warn">ลดความเสี่ยงของทีม</span>':''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">ไม่มีงานในแผนกที่ต้องพัฒนาเพิ่ม</div>'}
+    </div></section>
+    <section class="skpanel"><div class="ph"><h2>งานที่ทีมพึ่งพาบุคคลนี้</h2><span class="hint">ผู้ปฏิบัติได้ ≤ 2 คน</span></div><div class="pb" style="padding:4px 8px">
+     ${dep.length ? `<table><thead><tr><th>งาน</th><th>ระดับ</th><th class="r">ผู้ปฏิบัติได้</th><th></th></tr></thead><tbody>${dep.map(x=>`<tr><td>${esc(x.r.t.name)}</td><td>${skPill(x.r.lv)}</td><td class="r num">${x.cap.length} คน</td><td>${x.cap.length<=1?'<span class="tag crit">คนเดียว</span>':'<span class="tag warn">เสี่ยง</span>'}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">ไม่มีงานที่พึ่งพาบุคคลนี้เพียงลำพัง</div>'}
+    </div></section>
+   </div></div>`;
+}
+
+// ---------- modals ----------
+function skOpen(html, c){
+  SK.lastFocus = document.activeElement;
+  const dlg = skEl('skDlg');
+  dlg.style.setProperty('--dc', c ? deptColor(c, SK.wh) : 'var(--wh)');
+  dlg.innerHTML = html;
+  skEl('skModal').classList.add('open');
+  skEl('skMclose').focus();
+}
+function skClose(){
+  const m = skEl('skModal');
+  if (!m || !m.classList.contains('open')) return;
+  m.classList.remove('open');
+  if (SK.lastFocus && SK.lastFocus.focus) SK.lastFocus.focus();
+}
+const skFoot = '<footer><button type="button" class="skbtn pri" id="skMclose">ปิด</button></footer>';
+const skX = '<button type="button" class="x" id="skMx" aria-label="ปิด">✕</button>';
+function skOpenGroup(key){
+  const [c,g] = skSplit(key), p = skM.P.find(x=>x.e.name===SK.sel), wh = p.e.warehouse, gr = skGroupsOf(p).find(x=>x.c===c && x.g===g);
+  if (!gr) return;
+  const rows = gr.rr.filter(r=>r.n>0);
+  skOpen(`<header><h3 id="skMtitle"><span class="dtag" style="--dc:${skCol(c,wh)}">${esc(c)}</span> · ${esc(g)} — ${esc(p.e.name)}</h3>${skPill(gr.lv)}${skX}</header>
+   <div class="body"><div class="sum"><span>แผนก ${esc(deptName(c,wh))}</span><span>ความครอบคลุม <b class="num">${skPct(gr.cov)}%</b> (${gr.done}/${gr.rr.length} งาน)</span><span>ปฏิบัติรวม <b class="num">${gr.n}</b> ครั้ง</span></div>
+   <table><thead><tr><th>งานย่อย</th><th class="r">จำนวนครั้งที่ปฏิบัติ</th><th>ระดับทักษะ</th><th>ปฏิบัติล่าสุด</th><th style="width:210px">ความคืบหน้าสู่ระดับถัดไป</th></tr></thead><tbody>
+   ${rows.map(r => { const nx = SK_LV_START[r.lv+1], st = SK_LV_START[r.lv], f = nx ? (r.n-st)/(nx-st) : 1;
+    return `<tr><td>${esc(r.t.name)}</td><td class="r num">${r.n}</td><td>${skPill(r.lv)}</td><td>${r.last ? esc(fmtThaiDate(r.last))+' <span style="color:var(--ink-3)">('+esc(skAgo(r.last))+')</span>' : '—'}</td>
+    <td>${nx ? `<div class="bar"><i style="width:${skPct(f)}%"></i></div><div class="num" style="font-size:11.5px;color:var(--ink-3)">${r.n}/${nx} ครั้ง → ${SK_LV_NAME[r.lv+1]}</div>` : '<span class="tag ok">ถึงระดับสูงสุดแล้ว</span>'}</td></tr>`; }).join('')}
+   </tbody></table></div>${skFoot}`, c);
+}
+function skOpenOvGroup(key){
+  const [c,g] = skSplit(key), tm = skTeam(), N = tm.length, N1 = N || 1, wh = SK.wh;
+  const ts = skM.byWh[wh].T.filter(t=>t.department===c && taskGroupOf(t)===g);
+  const rows = ts.map(t => ({ t, n: tm.filter(p=>skN(p,t)>0).length })).sort((a,b)=>a.n-b.n||a.t.name.localeCompare(b.t.name,'th'));
+  skOpen(`<header><h3 id="skMtitle"><span class="dtag" style="--dc:${skCol(c,wh)}">${esc(c)}</span> ${esc(deptName(c,wh))} · ${esc(g)} — งานย่อยและจำนวนคนที่เคยทำ</h3>${skX}</header>
+   <div class="body"><div class="sum"><span>${rows.length} งานย่อย</span><span>พนักงานทั้งคลัง <b class="num">${N}</b> คน</span><span>เรียงจากน้อยไปมาก (งานที่คนทำได้น้อยอยู่บนสุด)</span></div>
+   <table><thead><tr><th>งานย่อย</th><th class="r">เคยทำแล้ว</th><th style="width:240px">สัดส่วน</th></tr></thead><tbody>
+   ${rows.map(r=>`<tr><td ${r.n<=1?'style="color:var(--crit)"':''}>${esc(r.t.name)}</td><td class="r num"><b>${r.n}</b>/${N} คน</td><td><div class="bar"><i style="width:${skPct(r.n/N1)}%;background:${skCol(c,wh)}"></i></div></td></tr>`).join('')}
+   </tbody></table></div>${skFoot}`, c);
+}
+function skOpenLevel(key){
+  const [l,c] = skSplit(key), lv = +l, tm = skTeam(), wh = SK.wh;
+  const rows = tm.flatMap(p=>p.rows.filter(r=>r.lv===lv && (!c || r.t.department===c)).map(r=>({p,r}))).sort((a,b)=>a.p.e.name.localeCompare(b.p.e.name,'th')||b.r.n-a.r.n);
+  const ppl = new Set(rows.map(x=>x.p.e.name)).size;
+  skOpen(`<header><h3 id="skMtitle">${skPill(lv)} ${c ? `<span class="dtag" style="--dc:${skCol(c,wh)}">${esc(c)}</span> ${esc(deptName(c,wh))}` : 'ทุกแผนก'} — ${esc(WH_PLAIN[wh]||wh)}</h3>${skX}</header>
+   <div class="body"><div class="sum"><span><b class="num">${ppl}</b> คน</span><span><b class="num">${rows.length}</b> งานย่อย</span><span>คลิกชื่อเพื่อดูรายบุคคล</span></div>
+   <table><thead><tr><th>พนักงาน</th><th>งานย่อย</th><th>แผนก · กลุ่มงาน</th><th class="r">จำนวนครั้ง</th></tr></thead><tbody>
+   ${rows.map((x,i)=>{ const first = i===0 || rows[i-1].p!==x.p; return `<tr><td>${first?`<button type="button" class="lnk" data-pick="${esc(x.p.e.name)}">${esc(x.p.e.name)}</button>`:''}</td><td>${esc(x.r.t.name)}</td><td><b class="dtag" style="--dc:${skCol(x.r.t.department,wh)}">${esc(x.r.t.department)}</b> ${esc(x.r.g)}</td><td class="r num">${x.r.n}</td></tr>`; }).join('') || '<tr><td colspan="4" style="color:var(--ink-3)">ไม่มีข้อมูล</td></tr>'}
+   </tbody></table></div>${skFoot}`, c);
+}
+
+// ---------- wiring ----------
+function skCountUp(){
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return;
+  document.querySelectorAll('#skillMatrixWrap .kpi .v').forEach(el => {
+    const n = el.firstChild;
+    if (!n || n.nodeType !== 3) return;
+    const to = +n.nodeValue;
+    if (!isFinite(to)) return;
+    const t0 = performance.now();
+    (function f(t){ const k = Math.min(1,(t-t0)/600), e = 1-Math.pow(1-k,3); n.nodeValue = Math.round(to*e); if (k<1) requestAnimationFrame(f); })(t0);
+  });
+}
+function skRender(anim){
+  skRenderTabs(); skRenderRoster();
+  SK.sel ? skPerson() : skOverview();
+  if (anim) skCountUp();
+}
+function skBind(wrap){
+  if (SK.bound) return;
+  SK.bound = true;
+  wrap.addEventListener('click', e => {
+    if (e.target.id === 'skModal'){ skClose(); return; }
+    // .sktab[data-wh] — never a bare [data-wh]: the .skv root carries data-wh too
+    const t = e.target.closest('[data-lv],.sktab[data-wh],[data-id],[data-pick],[data-g],[data-og],[data-dp],[data-sort],[data-ov],#skBack,#skMx,#skMclose');
+    if (!t || !wrap.contains(t)) return;
+    if (t.matches('.sktab')){ SK.wh = t.dataset.wh; SK.sel = null; SK.q = ''; SK.dp = ''; skEl('skQ').value = ''; skRender(true); }
+    else if (t.dataset.dp !== undefined){ SK.dp = t.dataset.dp; skRenderRoster(); }
+    else if (t.dataset.sort){ SK.sort = t.dataset.sort; skRenderRoster(); }
+    else if (t.dataset.ov){ if (SK.sel != null){ SK.sel = null; skRender(); } }
+    else if (t.dataset.id || t.dataset.pick){ SK.sel = t.dataset.id || t.dataset.pick; if (t.dataset.pick) skEl('skModal').classList.remove('open'); skRender(); }
+    else if (t.dataset.lv) skOpenLevel(t.dataset.lv);
+    else if (t.dataset.og) skOpenOvGroup(t.dataset.og);
+    else if (t.dataset.g) skOpenGroup(t.dataset.g);
+    else if (t.id === 'skBack'){ SK.sel = null; skRender(); }
+    else skClose();
+  });
+  wrap.addEventListener('input', e => { if (e.target.id === 'skQ'){ SK.q = e.target.value.trim(); skRenderRoster(); } });
+  wrap.addEventListener('keydown', e => {
+    if (e.key === 'Escape'){ skClose(); return; }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.grow,.lvc')){ e.preventDefault(); e.target.click(); }
+  });
+}
 function renderSkillMatrix(){
   const wrap = document.getElementById('skillMatrixWrap');
   if (!wrap) return;
-  const tasksInScope = taskList.filter(t => t.active !== false && (whFilter==='ALL' || t.warehouse===whFilter) && (deptFilter==='ALL' || t.department===deptFilter));
-  if (!tasksInScope.length){ wrap.innerHTML = `<p class="empty-note">ยังไม่มีชนิดงานในขอบเขตนี้</p>`; return; }
-
-  const q = searchTerm;
-  const people = peopleInScope().filter(p => !q || p.name.toLowerCase().includes(q));
-  if (!people.length){ wrap.innerHTML = `<p class="empty-note">${q?`ไม่พบพนักงานที่ตรงกับ "${esc(q)}"`:'ยังไม่มีพนักงานในขอบเขตนี้'}</p>`; return; }
-
-  const countFor = (name, t) => jobs.filter(j => j.task_id===t.id && (j.crew||[]).includes(name)).length;
-
-  const cards = people.map(p=>{
-    // own-department tasks first (even at 0 — a real "never done this" gap),
-    // then any other skill they've picked up elsewhere, both sorted by count.
-    const own = tasksInScope.filter(t => t.department===p.department && t.warehouse===p.warehouse);
-    const other = tasksInScope.filter(t => !(t.department===p.department && t.warehouse===p.warehouse));
-    const rowFor = t => {
-      const n = countFor(p.name, t);
-      return { label: t.name, n, color: deptColor(t.department, t.warehouse), disp: n>0 ? String(n) : 'ยังไม่เคยทำ', _gap: n===0 };
-    };
-    const ownRows = own.map(rowFor).sort((a,b)=> b.n-a.n);
-    const otherRows = other.map(rowFor).filter(r=>r.n>0).sort((a,b)=> b.n-a.n);
-    const rows = [...ownRows, ...otherRows];
-    const total = rows.reduce((s,r)=>s+r.n, 0);
-    const gapCount = ownRows.filter(r=>r._gap).length;
-    return { p, rows, total, gapCount };
-  }).sort((a,b)=> b.total - a.total || a.p.name.localeCompare(b.p.name,'th'));
-
-  const meta = `<div class="skm-meta">${people.length} คน × ${tasksInScope.length} ชนิดงาน · เรียงตามแต้มรวมมากไปน้อย</div>`;
-
-  // ---- heatmap: person × task, shade by count, coverage %, single-person risk row ----
-  const cnt = {};   // cnt[name][task_id] = times done (one pass over jobs)
-  jobs.forEach(j => (j.crew||[]).forEach(n => { (cnt[n] = cnt[n] || {})[j.task_id] = ((cnt[n]||{})[j.task_id]||0) + 1; }));
-  const heatLv = n => n<=0 ? 0 : n<=2 ? 1 : n<=5 ? 2 : n<=10 ? 3 : 4;
-  const everyone = peopleInScope();   // risk is judged on everyone in scope, not the search result
-  const ablePeople = t => everyone.filter(p => ((cnt[p.name]||{})[t.id]||0) > 0).length;
-  const ableN = tasksInScope.map(ablePeople);
-  const hmRows = cards.map(({p}) => {
-    const cells = tasksInScope.map(t => {
-      const n = (cnt[p.name]||{})[t.id] || 0;
-      return `<td class="skm-hm-c skm-heat-${heatLv(n)}" title="${esc(p.name)} · ${esc(t.name)}: ${n}">${n>0?n:''}</td>`;
-    }).join('');
-    const done = tasksInScope.filter(t => ((cnt[p.name]||{})[t.id]||0) > 0).length;
-    const pct = Math.round(done / tasksInScope.length * 100);
-    return `<tr><th scope="row" class="skm-hm-name"><span class="skm-hm-who"><span class="emp-avatar" aria-hidden="true">${esc(p.name.trim().slice(0,1))}</span><span class="skm-hm-nm">${esc(p.name)}</span>${deptBadge(p.department, p.warehouse)}</span></th>${cells}<td class="skm-hm-cov num"><span class="skm-cov"><span class="skm-cov-bar"><i style="width:${pct}%"></i></span><b>${pct}%</b></span></td></tr>`;
-  }).join('');
-  const hmHead = tasksInScope.map((t,i) => `<th scope="col" class="skm-hm-v${ableN[i]===1?' skm-risk-col':''}"><div>${esc(t.name)}</div></th>`).join('');
-  const hmRisk = tasksInScope.map((t,i) => ableN[i]===1 ? `<td class="skm-risk" title="ทำได้เพียง 1 คน">เสี่ยง</td>` : `<td class="skm-hm-able num">${ableN[i]}</td>`).join('');
-  const riskN = ableN.filter(n=>n===1).length;
-  const legendHTML = `<div class="skm-legend"><span class="skm-lg"><i class="skm-heat-0"></i>ยังไม่เคย</span><span class="skm-lg"><i class="skm-heat-1"></i>1–2</span><span class="skm-lg"><i class="skm-heat-2"></i>3–5</span><span class="skm-lg"><i class="skm-heat-3"></i>6–10</span><span class="skm-lg"><i class="skm-heat-4"></i>10+</span><span class="skm-legend-risk">${riskN ? riskN+' งานเสี่ยง: ' : 'เสี่ยง = '}ทำได้เพียง 1 คน</span></div>`;
-  const heatmap = `<div class="skm-hm-wrap">${legendHTML}<div class="skm-hm-scroll"><table class="skm-hm">
-    <thead><tr><th class="skm-hm-corner">พนักงาน</th>${hmHead}<th class="skm-hm-covh">ครอบคลุม</th></tr></thead>
-    <tbody>${hmRows}</tbody>
-    <tfoot><tr><th scope="row" class="skm-hm-name">ทำได้ (คน)</th>${hmRisk}<td></td></tr></tfoot>
-  </table></div></div>`;
-
-  wrap.innerHTML = `${meta}${heatmap}<div class="skm-card-grid">` + cards.map(({p, rows, total, gapCount})=>{
-    const initials = esc(p.name.trim().slice(0,1));
-    return `<div class="skm-card">
-      <div class="skm-card-head">
-        <span class="emp-avatar" style="width:38px;height:38px;font-size:14px;">${initials}</span>
-        <div class="skm-card-t">
-          <div class="skm-card-name">${esc(p.name)}</div>
-          <div class="skm-card-tags"><span class="wh-tag">${esc(WH_PLAIN[p.warehouse]||p.warehouse||'–')}</span>${deptBadge(p.department, p.warehouse)}</div>
-        </div>
-        <div class="skm-card-total"><b class="num">${total}</b><span>แต้มรวม</span></div>
-      </div>
-      ${gapCount ? `<div class="skm-card-gap-note">⚠ ยังไม่เคยทำ ${gapCount} งานในฝั่งตัวเอง</div>` : ''}
-      <div class="chart-hbars skm-card-bars">${rows.length ? rows.map(r=>`<div class="hbar-row${r._gap?' skm-hbar-gap':''}" title="${esc(r.label)}${r._gap?' — ยังไม่เคยทำ':''}">
-        <span class="hbar-lab">${esc(r.label)}</span>
-        <span class="hbar-track"><i style="width:${r._gap?2:Math.max(4, r.n/Math.max(1,...rows.map(x=>x.n))*100)}%;background:${r._gap?'var(--ink-faint)':esc(r.color)}"></i></span>
-        <b class="hbar-n num">${esc(r.disp)}</b>
-      </div>`).join('') : '<p class="c-empty">ไม่มีชนิดงานในขอบเขตนี้</p>'}</div>
-    </div>`;
-  }).join('') + `</div>`;
+  skBind(wrap);
+  // realtime refreshes call render() often — skip when nothing this page reads has changed
+  const sig = [jobs.length, jobs[0] && jobs[0].id, jobs.reduce((s,j)=>s+(j.crew||[]).length,0), roster.map(r=>r.name+r.department+r.warehouse).join(','),
+    taskList.map(t=>t.id+t.name+t.department+t.warehouse+(t.task_group||'')+t.active).join(','), DEPT_ROWS.length, myWhList().join(',')].join('|');
+  const built = !!wrap.querySelector('.skv');
+  if (built && sig === SK.sig) return;
+  SK.sig = sig;
+  skM = skBuildModel();
+  if (!skM.whs.length || !skM.whs.some(w=>skM.byWh[w].T.length)){
+    wrap.innerHTML = `<p class="empty-note">${skM.whs.length ? 'ยังไม่มีชนิดงานในขอบเขตนี้' : 'ไม่มีคลังในขอบเขตของคุณ'}</p>`;
+    return;
+  }
+  if (!skM.whs.includes(SK.wh)){ SK.wh = skM.whs.find(w=>skM.byWh[w].T.length) || skM.whs[0]; SK.sel = null; SK.q = ''; SK.dp = ''; }
+  if (SK.sel && !skM.P.some(p=>p.e.name===SK.sel && p.e.warehouse===SK.wh)) SK.sel = null;
+  if (!built) wrap.innerHTML = SK_SHELL;
+  const qi = skEl('skQ'); if (qi) qi.value = SK.q;
+  skRender(!built);   // count-up only on first paint (and on warehouse switch, in the click handler)
 }
 
 // ---- employee detail panel (personal KPIs + day/month/year breakdown) ----

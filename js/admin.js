@@ -325,7 +325,7 @@ function confirmModal(text, opts){
     function done(v){ ov.hidden = true; yes.removeEventListener('click', onYes); no.removeEventListener('click', onNo); ov.removeEventListener('keydown', onKey); resolve(v); }
     function onYes(){ done(true); }
     function onNo(){ done(false); }
-    function onKey(e){ if (e.key === 'Escape') done(false); else if (e.key === 'Enter') done(true); }
+    function onKey(e){ if (e.key === 'Escape') done(false); else if (e.key === 'Enter'){ if (document.activeElement === yes) done(true); else if (document.activeElement === no) done(false); } }
     yes.addEventListener('click', onYes);
     no.addEventListener('click', onNo);
     ov.addEventListener('keydown', onKey);
@@ -1715,6 +1715,16 @@ async function setJobStatus(jobId, status){
   await refreshJobs(); render();
 }
 
+// PostgREST returns no error when RLS blocks a DELETE (0 rows, HTTP 204), so every
+// delete asks for the deleted ids back and compares the count with what was requested.
+const DEL_FAIL_MSG = 'ลบไม่สำเร็จ: ไม่มีสิทธิ์ลบ หรือข้อมูลถูกใช้งานอยู่';
+function delCountOk(data, want){
+  const got = Array.isArray(data) ? data.length : 0;
+  if (got >= want) return true;
+  toast(got === 0 ? DEL_FAIL_MSG : `ลบได้ ${got} จาก ${want} รายการ — ส่วนที่เหลือไม่มีสิทธิ์ลบ หรือข้อมูลถูกใช้งานอยู่`);
+  return false;
+}
+
 // Hard-delete a whole job group (one DB row per crew member). ADMIN only —
 // gated in the UI by isReadOnly() and in the DB by the jobs_delete_admin policy.
 async function deleteJob(jobId){
@@ -1727,10 +1737,12 @@ async function deleteJob(jobId){
     `ลบงาน "${name}"${when} ถาวร?\nลบ ${ids.length} แถว · กู้คืนไม่ได้`,
     { danger:true, yes:'ลบถาวร', title:'ลบงานนี้?' });
   if (!go) return;
-  const { error } = await sb.from('jobs').delete().in('id', ids);
+  const { data, error } = await sb.from('jobs').delete().in('id', ids).select('id');
   if (error){ toast('ลบไม่สำเร็จ: ' + mapDbError(error)); return; }
-  await refreshJobs(); render();
-  toast('ลบแล้ว', 'ok');
+  const ok = delCountOk(data, ids.length);
+  try { await refreshJobs(); render(); }
+  catch (e){ toast('โหลดรายการงานใหม่ไม่สำเร็จ: ' + mapDbError(e)); }
+  if (ok) toast('ลบแล้ว', 'ok');
 }
 
 // ===================== APPROVAL QUEUE (phase 3) =====================
@@ -2204,10 +2216,11 @@ async function deleteTask(id){
     { danger:true, yes:'ลบถาวร' });
   if (!go) return;
   try{
-    const { error } = await sb.from('tasks').delete().eq('id', id);
+    const { data, error } = await sb.from('tasks').delete().eq('id', id).select('id');
     if (error) throw error;
+    const ok = delCountOk(data, 1);
     await refreshTasksAdmin(); await loadTasksFromDb(); render();
-    toast('ลบแล้ว', 'ok');
+    if (ok) toast('ลบแล้ว', 'ok');
   }catch(err){
     if (err.code === '23503' || /foreign key/i.test(err.message||'')){
       toast('ชนิดงานนี้มีงานผูกอยู่ — ใช้ "ปิดใช้งาน" แทนการลบถาวร');
@@ -2318,13 +2331,14 @@ async function deleteDept(key){
   const [wh, code] = key.split(':');
   const go = await confirmModal(`ลบแผนก "${code}" (${WH_PLAIN[wh]}) ถาวร?\nลบได้เฉพาะแผนกที่ยังไม่มี scope / ชนิดงาน / พนักงาน ผูกอยู่ · ไม่กระทบแผนกรหัสเดียวกันในอีกคลัง`, { danger:true, yes:'ลบถาวร' });
   if (!go) return;
-  const { error } = await sb.from('departments').delete().eq('warehouse', wh).eq('code', code);
+  const { data, error } = await sb.from('departments').delete().eq('warehouse', wh).eq('code', code).select('code');
   if (error){
     if (error.code === '23503' || /foreign key/i.test(error.message||'')) toast('แผนกนี้ยังมีข้อมูลผูกอยู่ — ใช้ "ปิดใช้งาน" แทน');
     else toast('ลบไม่สำเร็จ: ' + mapDbError(error));
     return;
   }
-  toast('ลบแล้ว', 'ok');
+  const ok = delCountOk(data, 1);
+  if (ok) toast('ลบแล้ว', 'ok');
   await reloadDeptsEverywhere();
 }
 
@@ -2361,10 +2375,11 @@ async function deleteEmp(id){
     { danger:true, yes:'ลบถาวร' });
   if (!go) return;
   try{
-    const { error } = await sb.from('employees').delete().eq('id', id);
+    const { data, error } = await sb.from('employees').delete().eq('id', id).select('id');
     if (error) throw error;
+    const ok = delCountOk(data, 1);
     await Promise.all([refreshEmployeesAll(), refreshRoster()]); render();
-    toast('ลบแล้ว', 'ok');
+    if (ok) toast('ลบแล้ว', 'ok');
   }catch(err){
     if (err.code === '23503' || /foreign key/i.test(err.message||'')){
       toast('คนนี้มีประวัติงานผูกอยู่ — ใช้ "ปิดใช้งาน" แทนการลบถาวร');
@@ -3719,8 +3734,9 @@ async function deletePosition(id){
   if (users.some(u=>String(u.position_id)===String(id))){ toast('ลบไม่ได้: ยังมีผู้ใช้ในตำแหน่งนี้'); return; }
   const go = await confirmModal(`ลบตำแหน่ง "${(p && p.name) || ''}" ถาวร?`, { danger:true, yes:'ลบถาวร' });
   if (!go) return;
-  const { error } = await sb.from('positions').delete().eq('id', id);
+  const { data, error } = await sb.from('positions').delete().eq('id', id).select('id');
   if (error){ toast('ลบไม่สำเร็จ: ' + (error.code === '23503' ? 'ยังมีผู้ใช้ในตำแหน่งนี้' : mapDbError(error))); return; }
+  if (!delCountOk(data, 1)){ await positionsRefresh(); return; }
   await positionsRefresh('ลบตำแหน่งแล้ว');
 }
 document.addEventListener('click', e=>{

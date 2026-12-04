@@ -1968,10 +1968,25 @@ function askGroupName(title, initial, existing){
     ok.addEventListener('click', onOk); no.addEventListener('click', onNo); ov.addEventListener('keydown', onKey);
   });
 }
+// After a task leaves a group (deleted or moved), drop the saved task_groups row if no task
+// (active or inactive) still uses it. Groups that never had a task are not touched.
+async function dropGroupIfEmpty(t){
+  if (!t) return;
+  const name = taskGroupOf(t);
+  try{
+    const { data, error } = await sb.from('tasks').select('task_group').eq('warehouse', t.warehouse).eq('department', t.department);
+    if (error) throw error;
+    if (data.some(x=>taskGroupOf(x) === name)) return;
+    const del = await sb.from('task_groups').delete().eq('warehouse', t.warehouse).eq('department', t.department).eq('name', name);
+    if (del.error) throw del.error;
+  }catch(err){ toast('ลบชื่อกลุ่มที่ว่างไม่สำเร็จ: ' + mapDbError(err)); }
+}
 async function setTaskGroup(id, grp){
+  const before = taskList.find(x=>String(x.id)===String(id));
   try{
     const { error } = await sb.from('tasks').update({ task_group: grp === TASK_DEFAULT_GROUP ? null : grp }).eq('id', id);
     if (error) throw error;
+    if (before && taskGroupOf(before) !== grp) await dropGroupIfEmpty(before);
     await refreshTasksAdmin(); await loadTasksFromDb(); render();
   }catch(err){ toast('ย้ายกลุ่มไม่สำเร็จ: ' + mapDbError(err)); render(); }
 }
@@ -2033,6 +2048,7 @@ async function deleteTask(id){
     const { data, error } = await sb.from('tasks').delete().eq('id', id).select('id');
     if (error) throw error;
     const ok = delCountOk(data, 1);
+    if (ok) await dropGroupIfEmpty(t);
     await refreshTasksAdmin(); await loadTasksFromDb(); render();
     if (ok) toast('ลบแล้ว', 'ok');
   }catch(err){

@@ -415,13 +415,64 @@ document.getElementById('changePwBtn').addEventListener('click', openProfileModa
 document.getElementById('pmClose').addEventListener('click', closeProfileModal);
 document.getElementById('pmChangePwBtn').addEventListener('click', ()=>{ closeProfileModal(); changeOwnPassword(); });
 
+// ================= SAFE SAVE =================
+// One request per action: repeat taps are ignored and the button shows progress until it ends.
+const busyKeys = new Set();
+async function withBusy(key, btn, fn){
+  if (busyKeys.has(key)) return;
+  busyKeys.add(key);
+  const html = btn.innerHTML;
+  btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+  btn.innerHTML = '<span class="spin" aria-hidden="true"></span>กำลังบันทึก...';
+  try{ await fn(); }
+  finally{
+    busyKeys.delete(key);
+    btn.disabled = false; btn.removeAttribute('aria-busy'); btn.innerHTML = html;
+  }
+}
+// a hung request must not hold the lock forever
+function timed(query){
+  const c = new AbortController();
+  const t = setTimeout(()=>c.abort(), 20000);
+  return Promise.resolve(query.abortSignal(c.signal)).finally(()=>clearTimeout(t));
+}
+// after a failed or unanswered insert: did the row reach the server anyway?
+async function rowExists(table, filters){
+  try{
+    let q = sb.from(table).select('id');
+    Object.entries(filters).forEach(([k,v])=>{ q = q.eq(k, v); });
+    const { data, error } = await timed(q.limit(1));
+    return !error && !!data && data.length > 0;
+  }catch(e){ return false; }
+}
+function newUuid(){
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = [...b].map(x=>x.toString(16).padStart(2,'0')).join('');
+  return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
+}
+const isNetworkError = err => /abort|failed to fetch|network|load failed|timeout/i.test((err && (err.name + ' ' + err.message)) || '');
+const saveFailText = err => isNetworkError(err)
+  ? 'ยังไม่ได้รับคำตอบจากระบบ เช็กสัญญาณแล้วกดอีกครั้ง (ไม่บันทึกซ้ำ)'
+  : 'บันทึกไม่สำเร็จ: ' + mapDbError(err);
+
 // ================= TASKS from DB (with fallback) =================
-async function loadTasksFromDb(){
-  TASKS = {};
-  deptKeysFor(null).forEach(d => TASKS[d] = (FALLBACK_TASKS[d] ? FALLBACK_TASKS[d].map(t=>({...t})) : []));
+// TASKS is replaced in one step (never half-loaded) and kept as-is when a reload fails.
+// A superseded call resolves with the newest one, so every caller sees the newest list.
+let tasksReq = 0, tasksLatest = null, tasksLoaded = false;
+function loadTasksFromDb(){
+  tasksLatest = loadTasksOnce(++tasksReq);
+  return tasksLatest;
+}
+async function loadTasksOnce(req){
+  const next = {};
+  deptKeysFor(null).forEach(d => next[d] = (FALLBACK_TASKS[d] ? FALLBACK_TASKS[d].map(t=>({...t})) : []));
+  let ok = false;
   try{
     const { data, error } = await sb.from('tasks').select('*').eq('active', true);
     if (error) throw error;
+    ok = true;
     if (data && data.length){
       const byDept = {};
       data.forEach(t=>{
@@ -433,11 +484,17 @@ async function loadTasksFromDb(){
           fixedQty: t.fixed_qty || null,
         });
       });
-      Object.keys(byDept).forEach(d=>{ if (byDept[d].length) TASKS[d] = byDept[d]; });
+      Object.keys(byDept).forEach(d=>{ if (byDept[d].length) next[d] = byDept[d]; });
     }
-  }catch(e){ /* keep fallback */ }
-  Object.keys(TASKS).forEach(d => TASKS[d].forEach(t => t.dept = d));
-  await loadTaskGroups();
+  }catch(e){ /* keep previous list; fallback only on first load */ }
+  if (req !== tasksReq) return tasksLatest;
+  if (ok || !tasksLoaded){
+    Object.keys(next).forEach(d => next[d].forEach(t => t.dept = d));
+    TASKS = next;
+    if (ok) tasksLoaded = true;
+  }
+  const groupsOk = await loadTaskGroups();
+  return ok && groupsOk;
 }
 
 // groups can exist before any task (table task_groups); missing table = none
@@ -447,12 +504,13 @@ async function loadTaskGroups(){
     const { data, error } = await sb.from('task_groups').select('warehouse,department,name');
     if (error) throw error;
     TASK_GROUPS = (data || []).map(g=>({ wh:g.warehouse, dept:g.department, name:String(g.name).trim() })).filter(g=>g.name);
-  }catch(e){ TASK_GROUPS = []; }
+    return true;
+  }catch(e){ return false; /* keep previous */ }
 }
 const savedGroupsFor = (wh, dept) => TASK_GROUPS.filter(g=>g.wh===wh && g.dept===dept).map(g=>g.name);
 async function saveTaskGroup(wh, dept, name){
   if (!name || name === DEFAULT_GROUP || savedGroupsFor(wh, dept).includes(name)) return;
-  const { error } = await sb.from('task_groups').insert({ warehouse: wh, department: dept, name });
+  const { error } = await timed(sb.from('task_groups').insert({ warehouse: wh, department: dept, name }));
   if (error && error.code !== '23505') throw error;   // 23505 = already there
   TASK_GROUPS.push({ wh, dept, name });
 }
@@ -671,7 +729,7 @@ function renderStep3(){
   const dEl = document.getElementById('d-date');
   dEl.min = minDateISO(); dEl.max = todayISO();
   dEl.value = dEl.value || todayISO();
-  document.getElementById('openSubmitBtn').textContent = 'บันทึกงาน';
+  if (!busyKeys.has('job')) document.getElementById('openSubmitBtn').textContent = 'บันทึกงาน';
   if (task && doneFieldsBuiltForTask !== oTaskVal) renderDoneFields();
 }
 
@@ -795,7 +853,8 @@ async function refreshDeptTasks(){
       .in('department', myDepts()).order('name');
     if (error) throw error;
     deptTasks = data || [];
-  }catch(e){ deptTasks = []; }
+    return true;
+  }catch(e){ return false; /* keep previous */ }
 }
 function renderTaskManager(){
   const box = document.getElementById('taskMgmtList');
@@ -966,7 +1025,7 @@ function closeAddTaskModal(){
   document.getElementById('addTaskModal').classList.remove('open');
 }
 document.getElementById('groupNextBtn').addEventListener('click', goTaskStage2);
-document.getElementById('groupOnlyBtn').addEventListener('click', async ()=>{
+document.getElementById('groupOnlyBtn').addEventListener('click', e=> withBusy('task', e.currentTarget, async ()=>{
   if (!pendingGroupIsNew){ closeAddTaskModal(); return; }
   const { wh, dept } = taskModalScope();
   const hint = document.getElementById('taskHint');
@@ -978,10 +1037,12 @@ document.getElementById('groupOnlyBtn').addEventListener('click', async ()=>{
     if (activeStep===2) renderStep2();
   }catch(err){
     const denied = err && (err.code === '42501' || /row-level security|permission/i.test(err.message||''));
-    hint.textContent = denied ? 'คุณไม่มีสิทธิ์เพิ่มกลุ่มในแผนกนี้' : 'บันทึกกลุ่มไม่สำเร็จ: ' + mapDbError(err);
+    hint.textContent = denied ? 'คุณไม่มีสิทธิ์เพิ่มกลุ่มในแผนกนี้' : saveFailText(err);
+    toast(hint.textContent);
   }
-});
-document.getElementById('taskSubmitBtn').addEventListener('click', async ()=>{
+}));
+let pendingTask = null;   // {key, id}: a retry of the same form reuses the id
+document.getElementById('taskSubmitBtn').addEventListener('click', e=> withBusy('task', e.currentTarget, async ()=>{
   const name = document.getElementById('t-name').value.trim();
   const hint = document.getElementById('taskHint');
   if (!name){ hint.textContent = 'พิมพ์ชื่องานก่อน หรือกด "ปิด" ถ้ายังไม่มีชื่องาน'; return; }
@@ -994,13 +1055,20 @@ document.getElementById('taskSubmitBtn').addEventListener('click', async ()=>{
   hint.textContent = 'กำลังเพิ่ม...';
   try{
     if (pendingGroupIsNew){ try{ await saveTaskGroup(wh, dept, grp); }catch(e){ /* the task still carries its group */ } }
-    const id = wh.toLowerCase() + '_' + dept.toLowerCase() + '_' + Date.now();
+    const key = JSON.stringify([wh, dept, taskGroup, name]);
+    const retry = !!pendingTask && pendingTask.key === key;
+    if (!retry) pendingTask = { key, id: wh.toLowerCase() + '_' + dept.toLowerCase() + '_' + Date.now() };
+    const id = pendingTask.id;
     const unitLabel = (document.getElementById('t-unit')?.value || '').trim() || null;
     const fixedRaw = (document.getElementById('t-fixed')?.value || '').trim();
     const fixedQty = fixedRaw ? Math.floor(Number(fixedRaw)) : null;
     if (fixedRaw && !(fixedQty > 0)){ hint.textContent = 'จำนวนต่อครั้งต้องเป็นเลขมากกว่า 0'; return; }
-    const { error } = await sb.from('tasks').insert({ id, warehouse: wh, department: dept, name, active: true, unit_label: unitLabel, task_group: taskGroup, fixed_qty: fixedQty });
-    if (error) throw error;
+    if (!(retry && await rowExists('tasks', { id }))){
+      const { error } = await timed(sb.from('tasks').insert({ id, warehouse: wh, department: dept, name, active: true, unit_label: unitLabel, task_group: taskGroup, fixed_qty: fixedQty }));
+      if (error && !(await rowExists('tasks', { id }))) throw error;
+    }
+    pendingTask = null;
+    if (!lock) toast(`เพิ่ม "${name}" แล้ว`, 'ok');
     hint.textContent = `เพิ่ม "${name}" แล้ว`;
     await refreshDeptTasks(); renderTaskManager();
     await loadTasksFromDb();
@@ -1016,9 +1084,10 @@ document.getElementById('taskSubmitBtn').addEventListener('click', async ()=>{
     } else setTimeout(closeAddTaskModal, 500);
   }catch(err){
     const denied = err && (err.code === '42501' || /row-level security|permission/i.test(err.message||''));
-    hint.textContent = denied ? 'คุณไม่มีสิทธิ์เพิ่มงานในแผนกนี้' : 'เพิ่มไม่สำเร็จ: ' + mapDbError(err);
+    hint.textContent = denied ? 'คุณไม่มีสิทธิ์เพิ่มงานในแผนกนี้' : saveFailText(err);
+    toast(hint.textContent);
   }
-});
+}));
 
 // ================= RECORD A FINISHED JOB (LV3+ and ADMIN) =================
 // One model: the writer records a job that is already done (date + start + end +
@@ -1036,7 +1105,11 @@ function showRecordSuccess(task, members, date, start, end, mins){
   document.getElementById('successActions').hidden = false;
   supOpenDone = true; renderScreens();
 }
-async function recordJob(){
+let pendingJob = null;   // {key, groupId}: one id per submit, reused on retry
+function recordJob(){
+  return withBusy('job', document.getElementById('openSubmitBtn'), saveJob);
+}
+async function saveJob(){
   const hint = document.getElementById('openHint');
   if (!oWhVal || !oDeptVal){ hint.textContent='เลือกคลังและฝั่งก่อน'; return; }
   if (crew.length===0){ hint.textContent='แตะเลือกคนอย่างน้อย 1 คนก่อน'; return; }
@@ -1065,9 +1138,10 @@ async function recordJob(){
     details.hasIssue = issueYes;
     details.issueCount = issueYes ? (Number(document.getElementById('d-issue').value)||0) : 0;
   }
-  const groupId = (window.crypto && crypto.randomUUID)
-    ? crypto.randomUUID()
-    : (Date.now() + '-' + Math.random().toString(16).slice(2));
+  const key = JSON.stringify([oWhVal, oDeptVal, oTaskVal, crewMembers.map(m=>String(m.id)).sort(), details]);
+  const retry = !!pendingJob && pendingJob.key === key;
+  if (!retry) pendingJob = { key, groupId: newUuid() };
+  const groupId = pendingJob.groupId;
   const nowIso = new Date().toISOString();
   const startedAt = new Date(`${date}T${start}:00+07:00`).toISOString();
   const endedAt = new Date(`${date}T${end}:00+07:00`).toISOString();
@@ -1082,19 +1156,25 @@ async function recordJob(){
       job_group_id: groupId, started_at: startedAt, ended_at: endedAt,
       details,
     }));
-    const { error } = await sb.from('jobs').insert(rows);
-    if (error) throw error;
+    // the rows go in as one statement: any row with this group id means the whole job is saved
+    const saved = () => rowExists('jobs', { job_group_id: groupId });
+    if (!(retry && await saved())){
+      const { error } = await timed(sb.from('jobs').insert(rows));
+      if (error && !(await saved())) throw error;
+    }
+    pendingJob = null;
     hint.textContent = '';
     crew = []; oTaskVal = null; doneFieldsBuiltForTask = null; crewQuery = ''; crewWhTab = null;
     document.getElementById('d-date').value = '';
     document.getElementById('d-start').value = '';
     document.getElementById('d-end').value = '';
-    await refreshJobs();
     closeRecordModal();
     showRecordSuccess(task, crewMembers, date, start, end, mins);
+    toast('บันทึกงานแล้ว', 'ok');
+    refreshJobs().then(render);
   }catch(err){
-    hint.textContent = '';
-    toast('บันทึกไม่สำเร็จ: ' + mapDbError(err));
+    hint.textContent = saveFailText(err);
+    toast(hint.textContent);
   }
 }
 
@@ -1185,7 +1265,15 @@ document.addEventListener('click', async (e)=>{
   const rosterDel = e.target.closest('[data-roster-del]');
   if (rosterDel){
     const id = rosterDel.dataset.rosterDel;
-    try{ await sb.from('employees').update({active:false}).eq('id', id); await refreshRoster(); render(); }catch(err){}
+    await withBusy('emp:'+id, rosterDel, async ()=>{
+      try{
+        const { error } = await timed(sb.from('employees').update({active:false}).eq('id', id));
+        if (error) throw error;
+        await refreshRoster(); render();
+        if (roster.some(r=>String(r.id)===String(id))) toast('ยังไม่เห็นผลการลบ ลองรีเฟรชอีกครั้ง');
+        else toast('ลบพนักงานแล้ว', 'ok');
+      }catch(err){ toast(saveFailText(err)); }
+    });
     return;
   }
 
@@ -1228,19 +1316,27 @@ document.addEventListener('click', async (e)=>{
   if (toggleTask){
     const id = toggleTask.dataset.toggleTask;
     const nextActive = toggleTask.dataset.nextActive === 'true';
-    try{
-      await sb.from('tasks').update({ active: nextActive }).eq('id', id);
-      await refreshDeptTasks(); renderTaskManager();
-      await loadTasksFromDb();
-    }catch(err){ toast('ทำรายการไม่สำเร็จ: ' + mapDbError(err)); }
+    await withBusy('toggle:'+id, toggleTask, async ()=>{
+      try{
+        const { error } = await timed(sb.from('tasks').update({ active: nextActive }).eq('id', id));
+        if (error) throw error;
+        await refreshDeptTasks(); renderTaskManager();
+        await loadTasksFromDb();
+        const now = deptTasks.find(t=>String(t.id)===String(id));
+        if (now && now.active !== nextActive) toast('ยังไม่เห็นผลการเปลี่ยน ลองรีเฟรชอีกครั้ง');
+        else toast(nextActive ? 'เปิดใช้งานแล้ว' : 'ปิดใช้งานแล้ว', 'ok');
+      }catch(err){ toast(saveFailText(err)); }
+    });
     return;
   }
 });
 
 document.getElementById('openSubmitBtn').addEventListener('click', recordJob);
 document.getElementById('crewNextBtn').addEventListener('click', openRecordModal);
-document.getElementById('recordBackBtn').addEventListener('click', closeRecordModal);
-document.getElementById('recordBackdrop').addEventListener('click', closeRecordModal);
+// the record sheet stays open while saving
+const cancelRecord = () => { if (!busyKeys.has('job')) closeRecordModal(); };
+document.getElementById('recordBackBtn').addEventListener('click', cancelRecord);
+document.getElementById('recordBackdrop').addEventListener('click', cancelRecord);
 
 function mapDbError(err){
   if (!err) return 'unknown error';
@@ -1298,7 +1394,8 @@ function closeAddEmpModal(){
   document.getElementById('addEmpBackdrop').classList.remove('open');
   document.getElementById('addEmpModal').classList.remove('open');
 }
-document.getElementById('rosterSubmitBtn').addEventListener('click', async ()=>{
+let pendingEmp = null;
+document.getElementById('rosterSubmitBtn').addEventListener('click', e=> withBusy('emp-add', e.currentTarget, async ()=>{
   const name = document.getElementById('r-name').value.trim();
   const hint = document.getElementById('rosterHint');
   if(!name){ hint.textContent='พิมพ์ชื่อพนักงานก่อน'; return; }
@@ -1307,14 +1404,24 @@ document.getElementById('rosterSubmitBtn').addEventListener('click', async ()=>{
   if (roster.some(r=>r.name===name && r.department===dept && r.warehouse===wh)){ hint.textContent = `"${name}" มีอยู่ในรายชื่อแล้ว`; return; }
   hint.textContent = 'กำลังเพิ่ม...';
   try{
-    const { error } = await sb.from('employees').insert({ name, department: dept, warehouse: wh });
-    if (error) throw error;
+    // employee ids are made by the database, so a retry looks the person up first
+    const row = { name, department: dept, warehouse: wh };
+    const key = JSON.stringify(row);
+    const saved = () => rowExists('employees', { ...row, active: true });
+    const retry = pendingEmp === key;
+    pendingEmp = key;
+    if (!(retry && await saved())){
+      const { error } = await timed(sb.from('employees').insert(row));
+      if (error && !(isNetworkError(error) && await saved())) throw error;
+    }
+    pendingEmp = null;
     hint.textContent = `เพิ่ม "${name}" แล้ว`;
+    toast(hint.textContent, 'ok');
+    document.getElementById('r-name').value='';
     await refreshRoster(); render();
     setTimeout(closeAddEmpModal, 500);
-  }catch(err){ hint.textContent = 'เพิ่มไม่สำเร็จ: ' + mapDbError(err); }
-  document.getElementById('r-name').value='';
-});
+  }catch(err){ hint.textContent = saveFailText(err); toast(hint.textContent); }
+}));
 
 // ================= HISTORY FILTERS =================
 document.getElementById('empFilter').addEventListener('change', e=>{ empFilter=e.target.value; render(); });
@@ -1480,7 +1587,8 @@ async function refreshRoster(){
     const { data, error } = await q;
     if (error) throw error;
     roster = data || [];
-  }catch(e){ /* leave roster as-is, RLS/network error */ }
+    return true;
+  }catch(e){ return false; /* leave roster as-is, RLS/network error */ }
 }
 // shown while the job list may be stale; tap to retry
 function showSyncFail(on){
@@ -1506,7 +1614,37 @@ async function refreshJobs(){
     if (req !== jobsReq) return;
     jobs = groupJobs(data || []);
     showSyncFail(false);
-  }catch(e){ if (req === jobsReq) showSyncFail(true); /* leave jobs as-is */ }
+    return true;
+  }catch(e){ if (req === jobsReq) showSyncFail(true); return false; /* leave jobs as-is */ }
+}
+// re-draw the screens that list tasks / groups, keeping open groups and the search text
+function renderTaskViews(){
+  if (activeTab === 'tasks') renderTaskManager();
+  if (activeTab !== 'new' || !isWriter() || supOpenDone || activeStep !== 2) return;
+  const box = document.getElementById('jobChoiceList');
+  const search = document.getElementById('taskSearch');
+  const q = search.value;
+  const open = new Map([...box.querySelectorAll('.jg')].map(g=>[g.querySelector('.jg-name').textContent, g.classList.contains('open')]));
+  renderStep2();
+  box.querySelectorAll('.jg').forEach(g=>{
+    const was = open.get(g.querySelector('.jg-name').textContent);
+    if (was === undefined) return;
+    g.classList.toggle('open', was);
+    g.querySelector('.jg-head').setAttribute('aria-expanded', String(was));
+  });
+  if (q){ search.value = q; search.dispatchEvent(new Event('input')); }
+}
+async function reloadTasks(){
+  const ok = await loadTasksFromDb();
+  const okDept = isWriter() ? await refreshDeptTasks() : true;
+  renderTaskViews();
+  return ok !== false && okDept !== false;
+}
+// jobs + roster + tasks + task groups; false if any of them failed
+async function reloadData(){
+  const results = await Promise.all([refreshJobs(), refreshRoster(), reloadTasks()]);
+  render();
+  return results.every(r=>r !== false);
 }
 // re-fetch after sleep / network loss; events arrive in bursts, so debounce
 let resyncTimer = null;
@@ -1514,8 +1652,13 @@ function resync(delay){
   clearTimeout(resyncTimer);
   resyncTimer = setTimeout(()=>{
     if (!realtimeChannel || !currentUser) return;   // not signed in yet
-    refreshJobs().then(render);
+    reloadData();
   }, delay == null ? 400 : delay);
+}
+let tasksTimer = null;
+function resyncTasks(){
+  clearTimeout(tasksTimer);
+  tasksTimer = setTimeout(()=>{ if (currentUser) reloadTasks().then(render); }, 400);
 }
 document.addEventListener('visibilitychange', ()=>{ if (document.visibilityState === 'visible') resync(); });
 window.addEventListener('online', ()=> resync());
@@ -1527,12 +1670,13 @@ async function refreshAll(){
   render();
 }
 
-let rtSeq = 0, rtRetryTimer = null, rtRetries = 0;
+let rtSeq = 0, rtRetryTimer = null, rtRetries = 0, taskChannel = null;
 // clear the reference first so the CLOSED status of a channel we remove is ignored
 function dropRealtime(){
   clearTimeout(rtRetryTimer); rtRetryTimer = null;
   const old = realtimeChannel; realtimeChannel = null;
   if (old) sb.removeChannel(old);
+  if (taskChannel){ sb.removeChannel(taskChannel); taskChannel = null; }
 }
 function onRealtimeStatus(channel, status){
   if (channel !== realtimeChannel) return;
@@ -1555,7 +1699,58 @@ function wireRealtime(){
     .on('postgres_changes', {event:'*', schema:'public', table:'staff_scope'}, () => loadMyScope().then(()=>{ buildNav(); refreshRoleBadge(); render(); }))
   realtimeChannel = channel;
   channel.subscribe(status => onRealtimeStatus(channel, status));
+  // own channel: if these tables are not published for realtime, jobs sync must keep working
+  taskChannel = sb.channel('tasks-changes-' + (currentUser?currentUser.id:'anon') + '-' + rtSeq)
+    .on('postgres_changes', {event:'*', schema:'public', table:'tasks'}, resyncTasks)
+    .on('postgres_changes', {event:'*', schema:'public', table:'task_groups'}, resyncTasks);
+  taskChannel.subscribe();
 }
+
+// ================= PULL TO REFRESH =================
+(function(){
+  const area = document.getElementById('contentArea');
+  const bar = document.createElement('div');
+  bar.className = 'ptr'; bar.setAttribute('role', 'status');
+  area.parentNode.insertBefore(bar, area);
+  const TRIGGER = 70;   // finger travel in px
+  let startX = 0, startY = 0, pull = 0, tracking = false, loading = false;
+  function show(height, text, spin){
+    bar.style.height = height + 'px';
+    bar.innerHTML = text ? (spin ? '<span class="spin" aria-hidden="true"></span>' : '') + text : '';
+  }
+  area.addEventListener('touchstart', e=>{
+    tracking = !loading && !!currentUser && e.touches.length === 1 && area.scrollTop <= 0;
+    pull = 0;
+    if (tracking){ startX = e.touches[0].clientX; startY = e.touches[0].clientY; }
+  }, { passive:true });
+  area.addEventListener('touchmove', e=>{
+    if (!tracking) return;
+    const dx = e.touches[0].clientX - startX, dy = e.touches[0].clientY - startY;
+    // upward or sideways first: it is a normal scroll, leave it alone for this touch
+    if (!pull && (dy < -4 || Math.abs(dx) > Math.max(8, dy))){ tracking = false; return; }
+    if (dy <= 8 || area.scrollTop > 0){ pull = 0; show(0, ''); return; }
+    if (e.cancelable) e.preventDefault();
+    pull = dy;
+    show(Math.min(56, dy / 2), dy >= TRIGGER ? 'ปล่อยเพื่อรีเฟรช' : 'ดึงลงเพื่อรีเฟรช');
+  }, { passive:false });
+  async function end(cancelled){
+    if (!tracking) return;
+    tracking = false;
+    if (cancelled || pull < TRIGGER){ show(0, ''); return; }
+    loading = true;
+    show(44, 'กำลังรีเฟรช...', true);
+    let ok = false;
+    try{
+      // never leave the spinner up on a dead network
+      ok = await Promise.race([reloadData(), new Promise(r=>setTimeout(()=>r(false), 20000))]);
+    }catch(e){ /* reported below */ }
+    loading = false;
+    show(0, '');
+    toast(ok ? 'ข้อมูลล่าสุดแล้ว' : 'รีเฟรชไม่สำเร็จ เช็กสัญญาณแล้วลองใหม่', ok ? 'ok' : undefined);
+  }
+  area.addEventListener('touchend', ()=>end(false));
+  area.addEventListener('touchcancel', ()=>end(true));
+})();
 
 // ================= BOOT =================
 goTab('new');

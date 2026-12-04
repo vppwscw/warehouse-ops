@@ -536,3 +536,7 @@ footer.build-footer{display:none;}
 /* hide scrollbars, scrolling still works (user 2026-11-23) */
 *{scrollbar-width:none;-ms-overflow-style:none;}
 *::-webkit-scrollbar{display:none;width:0;height:0;}
+/* save in progress + pull to refresh */
+.spin{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.ptr{flex:none;height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:var(--ink-dim);}

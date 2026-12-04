@@ -869,7 +869,10 @@ function groupJobs(rows){
 
 // ---------- full job history (employees page) ----------
 // `jobs` holds only the newest rows; all-time totals need every row, so page through them.
-// The server may cap a page below the size asked for: advance by what came back, stop on empty.
+// Keyset paging on the unique id: rows deleted while paging cannot shift others past a page edge.
+// The server may cap a page below the size asked for, so stop only on an empty page.
+const ALL_JOBS_MAX_PAGES = 500;   // runaway guard
+const TOO_MANY_JOBS = 'ประวัติงานมากเกินกว่าที่หน้านี้โหลดได้ ยอดสะสมจึงไม่แสดง — แจ้งผู้ดูแลระบบ';
 let allJobs = null, allJobsStale = true, allJobsLoad = null;
 const empJobs = () => allJobs || jobs;
 function loadAllJobs(){
@@ -877,20 +880,27 @@ function loadAllJobs(){
   allJobsStale = false;
   allJobsLoad = (async()=>{
     try{
-      const rows = new Map();   // by id: an insert while paging shifts rows into the next page
-      for (let from = 0;;){
-        const { data, error } = await sb.from('jobs')
+      const rows = [];
+      let lastId = null;
+      for (let page = 0;; page++){
+        if (page >= ALL_JOBS_MAX_PAGES) throw new Error(TOO_MANY_JOBS);
+        let q = sb.from('jobs')
           .select('id,job_group_id,warehouse,department,task_id,employee_name,status,details,created_at')
-          .order('created_at', { ascending:false }).order('id').range(from, from + 999);
+          .order('id', { ascending:true }).limit(1000);
+        if (lastId !== null) q = q.gt('id', lastId);
+        const { data, error } = await q;
         if (error) throw error;
         if (!data.length) break;
-        data.forEach(r=>rows.set(r.id, r));
-        from += data.length;
+        rows.push(...data);
+        lastId = data[data.length - 1].id;
       }
-      allJobs = groupJobs([...rows.values()]);
+      // newest first, like `jobs`
+      rows.sort((x,y)=>String(y.created_at||'').localeCompare(String(x.created_at||'')));
+      allJobs = groupJobs(rows);
       return true;
     }catch(e){
-      toast('โหลดประวัติงานทั้งหมดไม่สำเร็จ — เปิดหน้าพนักงานอีกครั้งเพื่อลองใหม่');
+      toast(e.message === TOO_MANY_JOBS ? TOO_MANY_JOBS
+        : 'โหลดประวัติงานทั้งหมดไม่สำเร็จ — เปิดหน้าพนักงานอีกครั้งเพื่อลองใหม่');
       return false;
     }finally{ allJobsLoad = null; }
   })();

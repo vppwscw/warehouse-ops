@@ -540,3 +540,24 @@ footer.build-footer{display:none;}
 .spin{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;}
 @keyframes spin{to{transform:rotate(360deg);}}
 .ptr{flex:none;height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;color:var(--ink-dim);}
+/* date / time on the record sheet: obvious tap targets that never exceed the sheet (iOS gives these inputs a wide native min size) */
+#recordModal .field-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;}
+.dt-box{position:relative;min-width:0;}
+.dt-box input{-webkit-appearance:none;appearance:none;display:block;width:100%;min-width:0;max-width:100%;height:52px;margin:0;padding:0 8px 0 36px;background:var(--surface);border:2px solid var(--line-strong);text-align:center;cursor:pointer;}
+.dt-box input:focus,.dt-box input:active{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-wash);}
+.dt-box input::-webkit-date-and-time-value{margin:0;min-height:1.5em;text-align:center;}
+/* the whole field opens the picker, not only the small native icon */
+.dt-box input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:auto;height:auto;margin:0;padding:0;opacity:0;cursor:pointer;}
+.dt-ico{position:absolute;left:11px;top:50%;width:20px;height:20px;margin-top:-10px;fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round;pointer-events:none;}
+.dt-ph{display:none;position:absolute;inset:2px 6px 2px 34px;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;font-size:14px;color:var(--ink-2);pointer-events:none;}
+/* both inputs are required, so :invalid means "still empty" */
+.dt-box input:invalid:not(:out-of-range) ~ .dt-ph{display:flex;}
+.dt-box input:invalid:not(:out-of-range){color:transparent;}
+.dt-box input:invalid:not(:out-of-range)::-webkit-datetime-edit{opacity:0;}
+/* with a keyboard, show the native segments while typing */
+@media (hover:hover){
+  .dt-box input:invalid:focus{color:var(--ink);}
+  .dt-box input:invalid:focus::-webkit-datetime-edit{opacity:1;}
+  .dt-box input:invalid:focus ~ .dt-ph{display:none;}
+}
+#recordModal .field:has(.dt-box) > label::after{content:" *";color:var(--crit);}

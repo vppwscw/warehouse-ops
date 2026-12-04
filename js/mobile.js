@@ -9,7 +9,7 @@ function animateCountUp(root){
     if (!Number.isFinite(target)) return;
     const decimals=(text.split('.')[1]||'').length;
     const formatter=new Intl.NumberFormat('en-US',{minimumFractionDigits:decimals,maximumFractionDigits:decimals});
-    const start=performance.now(), duration=240;
+    const start=performance.now(), duration=800;
     const tick=now=>{
       const t=Math.min(1,(now-start)/duration), eased=1-Math.pow(1-t,3);
       el.textContent=formatter.format(target*eased);
@@ -20,10 +20,10 @@ function animateCountUp(root){
 }
 function staggerItems(root, selector){
   if (!root || reduceMotion()) return false;
-  const items=[...root.querySelectorAll(selector)].filter(el=>el.getClientRects().length).slice(0,8);
+  const items=[...root.querySelectorAll(selector)].filter(el=>el.getClientRects().length).slice(0,10);
   if (!items.length) return false;
-  items.forEach((el,i)=>el.animate([{opacity:0},{opacity:1}],
-    {duration:160,delay:i*18,easing:'ease-out',fill:'backwards'}));
+  items.forEach((el,i)=>el.animate([{opacity:0,translate:'0 12px'},{opacity:1,translate:'0 0'}],
+    {duration:300,delay:i*50,easing:'ease-out',fill:'backwards'}));
   return true;
 }
 function flushScreenMotion(screenId){
@@ -46,7 +46,7 @@ function flushScreenMotion(screenId){
     if (mark){mark.classList.remove('is-pop');void mark.offsetWidth;mark.classList.add('is-pop');}
   }
   if (screenId==='screen-step1') animateCountUp(document.getElementById('statRow'));
-  if (screenId==='screen-history' && isWorker()) animateCountUp(document.getElementById('histSummary'));
+  if (screenId==='screen-history') animateCountUp(document.getElementById('histSummary'));
   pendingMotionScreen='';
 }
 

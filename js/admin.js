@@ -509,7 +509,7 @@ const VIEW_FILTERS = {
   queue:     ['wh','dept','search'],
   tasks:     [],   // master-detail has its own warehouse tabs and search
   positions: [],
-  employees: ['wh','dept','search'],
+  employees: ['range','wh','dept','search'],
   skillmatrix: [],   // the Skill page has its own warehouse tabs, search and dept chips
   users:     [],   // users view has its own search + tabs
 };
@@ -767,9 +767,10 @@ document.addEventListener('click', e=>{
   if (empToggle){ toggleEmpActive(empToggle.dataset.empToggle, empToggle.dataset.next === 'true'); return; }
   const empDel = e.target.closest('[data-emp-del]');
   if (empDel){ deleteEmp(empDel.dataset.empDel); return; }
-  if (e.target.closest('#toggleAddEmpBtn')){ const f = document.getElementById('addEmpForm'); f.hidden = !f.hidden; return; }
-  if (e.target.closest('#cancelAddEmpBtn')){ document.getElementById('addEmpForm').hidden = true; return; }
-  if (e.target.closest('#createEmpBtn')){ createEmpFromForm(); return; }
+  if (e.target.closest('#empNewBtn')){ openEmpAdd(); return; }
+  if (e.target.closest('#cancelAddEmpBtn') || e.target.id === 'empAddModal'){ closeEmpAdd(); return; }
+  const empTabBtn = e.target.closest('[data-emp-tab]');
+  if (empTabBtn){ empTab = empTabBtn.dataset.empTab; render(); return; }
 
   // ----- งานทั้งหมด data table -----
   const dtSortTh = e.target.closest('#dtHead [data-dt-sort]');
@@ -1044,6 +1045,8 @@ function formatResult(details, task){
 // `employee_name` = the auth profile's full_name, which need not be on that
 // roster. So "people in scope" is the union of roster names and names that
 // actually appear in job crews — same approach as the mobile history/matrix.
+// the page search box filters people by name (like mockup v10)
+const matchName = n => !searchTerm || String(n||'').toLowerCase().includes(searchTerm);
 function peopleInScope(){
   const inDept = d => deptFilter==='ALL' || d===deptFilter;
   const inWh = w => whFilter==='ALL' || w===whFilter;
@@ -1054,6 +1057,7 @@ function peopleInScope(){
     (j.crew||[]).forEach(n=>{ if (!byName.has(n)) byName.set(n, {department:j.department, warehouse:j.warehouse}); });
   });
   return [...byName.entries()]
+    .filter(([name])=>matchName(name))
     .map(([name, info])=>({name, department:info.department, warehouse:info.warehouse}))
     .sort((a,b)=>(a.warehouse||'').localeCompare(b.warehouse||'') || (a.department||'').localeCompare(b.department||'') || a.name.localeCompare(b.name,'th'));
 }
@@ -1660,24 +1664,40 @@ function updatePendingBadges(){
 
 // ADMIN-only: manage the `employees` roster (add / deactivate / hard-delete).
 // Shown above the read-only analytics table on the พนักงาน view.
+let empTab = 'sum';   // ADMIN only: 'sum' (per-person summary) | 'roster' (manage names)
+function openEmpAdd(){
+  if (isReadOnly()) return;
+  const neWh = document.getElementById('neWh'), neDept = document.getElementById('neDept');
+  neWh.innerHTML = WH_KEYS.map(w=>`<option value="${w}">${WH_PLAIN[w]}</option>`).join('');
+  if (whFilter !== 'ALL') neWh.value = whFilter;
+  neDept.innerHTML = deptOptions(neWh.value);
+  if (deptFilter !== 'ALL' && deptKeysFor(neWh.value).includes(deptFilter)) neDept.value = deptFilter;
+  neWh.onchange = ()=>{ neDept.innerHTML = deptOptions(neWh.value); };
+  document.getElementById('neName').value = '';
+  document.getElementById('addEmpHint').textContent = '';
+  document.getElementById('empAddModal').hidden = false;
+  document.getElementById('neName').focus();
+}
+function closeEmpAdd(){ document.getElementById('empAddModal').hidden = true; }
+document.getElementById('addEmpForm').addEventListener('submit', e=>{ e.preventDefault(); createEmpFromForm(); });
+document.addEventListener('keydown', e=>{
+  if (e.key === 'Escape' && !document.getElementById('empAddModal').hidden) closeEmpAdd();
+});
 function renderEmpRoster(){
   const ro = isReadOnly();
-  const bar = document.getElementById('empAdminBar');
-  const wrap = document.getElementById('empRosterWrap');
-  if (bar) bar.hidden = true;
-  if (wrap) wrap.hidden = ro;
-  const addF = document.getElementById('addEmpForm'); if (addF) addF.hidden = ro;
-  if (ro) return;
-  const neWh = document.getElementById('neWh');
-  const neDept = document.getElementById('neDept');
-  if (neWh && !neWh.options.length){
-    neWh.innerHTML = WH_KEYS.map(w=>`<option value="${w}">${WH_PLAIN[w]}</option>`).join('');
-    neWh.addEventListener('change', ()=>{ if (neDept) neDept.innerHTML = deptOptions(neWh.value); });
-  }
-  if (neDept && !neDept.options.length) neDept.innerHTML = deptOptions(neWh ? neWh.value : 'A');
+  if (ro) empTab = 'sum';
+  const manage = !ro && empTab === 'roster';
+  document.getElementById('empAdminBar').hidden = true;
+  document.getElementById('empNewBtn').hidden = ro;
+  document.getElementById('empTabs').hidden = ro;
+  document.querySelectorAll('#empTabs [data-emp-tab]').forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.empTab === empTab)));
+  document.getElementById('empRosterWrap').hidden = !manage;
+  document.getElementById('empSummary').hidden = manage;
+  if (!manage) return;
   const tb = document.querySelector('#empRosterTable tbody');
   if (!tb) return;
-  const list = allEmployees.filter(em => whFilter==='ALL' || em.warehouse===whFilter);
+  const list = allEmployees.filter(em => (whFilter==='ALL' || em.warehouse===whFilter)
+    && (deptFilter==='ALL' || em.department===deptFilter) && matchName(em.name));
   if (!list.length){ tb.innerHTML = emptyRow(5, 'ยังไม่มีพนักงานในรายชื่อ — กด ＋ เพิ่มพนักงาน'); return; }
   tb.innerHTML = list.map(em=>{
     const on = em.active !== false;
@@ -1733,10 +1753,10 @@ const EMP_COLS = [
   { key:'name',    label:'พนักงาน',                       sort:e => e.r.name || '' },
   { key:'wh',      label:'คลัง',                          sort:e => e.r.warehouse || '' },
   { key:'dept',    label:'ฝั่ง',                          sort:e => deptName(e.r.department, e.r.warehouse) },
-  { key:'inRange', label:'งานที่เคยทำ (ช่วงที่เลือก)',     sort:e => e.inRange },
+  { key:'inRange', label:'งานในช่วงที่เลือก',     sort:e => e.inRange },
   { key:'total',   label:'งานสะสมทั้งหมด',                 sort:e => e.total },
 ];
-const empSort = { key:'name', dir:'asc' };
+const empSort = { key:'inRange', dir:'desc' };
 
 // ---------- task types (ชนิดงาน view) ----------
 async function refreshTasksAdmin(){
@@ -2240,14 +2260,17 @@ async function createEmpFromForm(){
   if (!name){ hint.textContent = 'พิมพ์ชื่อพนักงานก่อน'; return; }
   if (allEmployees.some(e=>e.name===name && e.department===department && e.warehouse===warehouse)){ hint.textContent = `"${name}" มีอยู่ในรายชื่อคลัง/ฝั่งนี้แล้ว`; return; }
   hint.textContent = 'กำลังเพิ่ม...';
+  const btn = document.getElementById('createEmpBtn');
+  if (btn.disabled) return;
+  btn.disabled = true;
   try{
     const { error } = await sb.from('employees').insert({ name, department, warehouse });
     if (error) throw error;
-    hint.textContent = `เพิ่ม "${name}" แล้ว`;
-    document.getElementById('neName').value = '';
+    closeEmpAdd();
+    toast(`เพิ่ม "${name}" แล้ว`, 'ok');
     await Promise.all([refreshEmployeesAll(), refreshRoster()]); render();
-    setTimeout(()=>{ hint.textContent = ''; }, 1200);
   }catch(err){ hint.textContent = 'ไม่สำเร็จ: ' + mapDbError(err); }
+  finally{ btn.disabled = false; }
 }
 
 async function toggleEmpActive(id, next){
@@ -2279,26 +2302,36 @@ async function deleteEmp(id){
   }
 }
 
+function renderEmpStrip(list, jobCount){
+  const idle = list.filter(e=>!e.inRange).length;
+  document.getElementById('empStrip').innerHTML = [
+    [list.length, 'พนักงานในตัวกรอง'], [list.length - idle, 'มีงานในช่วงนี้'],
+    [jobCount, 'งานในช่วงที่เลือก'], [idle, 'ยังไม่มีงานในช่วงนี้', true],
+  ].map(([v,label,warn])=>`<div class="${warn && v ? 'warn' : ''}"><b class="num">${num(v)}</b><span>${label}</span></div>`).join('');
+}
 function renderEmployeesTable(closed){
   const people = peopleInScope();
   const tbody = document.querySelector('#employeesTable tbody');
   renderSortHead(document.getElementById('employeesHead'), EMP_COLS, empSort, 'emp-sort');
-  if (people.length===0){ tbody.innerHTML = emptyRow(5, 'ยังไม่มีพนักงานในขอบเขตนี้'); return; }
   const enriched = people.map(r=>({
     r,
     inRange: closed.filter(j=>(j.crew||[]).includes(r.name)).length,
     total: jobs.filter(j=>(j.crew||[]).includes(r.name)).length,
   }));
+  renderEmpStrip(enriched, closed.length);
+  if (!enriched.length){ tbody.innerHTML = emptyRow(5, 'ยังไม่มีพนักงานในขอบเขตนี้'); return; }
+  const max = Math.max(1, ...enriched.map(e=>e.inRange));
   tbody.innerHTML = applySort(enriched, EMP_COLS, empSort).map(({r,inRange,total})=>{
     const initials = esc(r.name.trim().slice(0,1));
     const deptCell = r.department
       ? `${deptBadge(r.department, r.warehouse)}`
       : '<span class="td-sub">–</span>';
-    return `<tr class="emp-row" data-emp="${esc(r.name)}" tabindex="0" role="button" aria-label="ดูรายละเอียด ${esc(r.name)}">
+    const stripe = r.department ? deptColor(r.department, r.warehouse) : 'transparent';
+    return `<tr class="emp-row" style="--c:${esc(stripe)}" data-emp="${esc(r.name)}" tabindex="0" role="button" aria-label="ดูรายละเอียด ${esc(r.name)}">
       <td><span class="emp-name-cell"><span class="emp-avatar">${initials}</span>${esc(r.name)}</span></td>
       <td><span class="wh-tag">${esc(WH_PLAIN[r.warehouse]||r.warehouse||'–')}</span></td>
       <td>${deptCell}</td>
-      <td class="mono">${num(inRange)}</td>
+      <td><span class="emp-load"><b class="num">${num(inRange)}</b><span class="emp-meter" aria-hidden="true"><i style="width:${inRange/max*100}%"></i></span></span></td>
       <td class="mono">${num(total)}</td>
     </tr>`;
   }).join('');
@@ -2687,7 +2720,6 @@ function empRangedJobs(){
 }
 
 function openEmpPanel(name){
-  if (!jobs.some(j=>(j.crew||[]).includes(name))) return;
   empPanel = { name, range:'all', tab:'day' };
   const mine = jobs.filter(j=>(j.crew||[]).includes(name));
   document.getElementById('emName').textContent   = name;

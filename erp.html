@@ -18,7 +18,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="js/sidebar-init.js?v=2"></script>
 <link rel="stylesheet" href="css/admin.css?v=100">
-<link rel="stylesheet" href="css/erp-v10.css?v=1">
+<link rel="stylesheet" href="css/erp-v10.css?v=2">
 </head>
 <body>
 
@@ -98,6 +98,7 @@
       <button type="button" class="btn-sm mob" id="mobUsersBtn" hidden>บัญชี</button>
       <div data-top-views="dashboard details"><button type="button" class="btn-sm primary" id="exportCsvBtn" title="ดาวน์โหลดข้อมูลงานตามตัวกรองปัจจุบันเป็นไฟล์ CSV">ส่งออก CSV</button></div>
       <div data-top-views="tasks" class="off"><button type="button" class="btn-sm primary" id="addDeptOpenBtn" hidden>＋ เพิ่มแผนก</button></div>
+      <div data-top-views="employees" class="off"><button type="button" class="btn-sm primary" id="empNewBtn" hidden>＋ เพิ่มพนักงาน</button></div>
       <div data-top-views="users" class="off">
         <div class="users-head-btns" id="usersHeadBtns" hidden>
           <button type="button" class="btn-sm" id="openPosBtn" hidden>ตำแหน่ง &amp; LV</button>
@@ -181,31 +182,30 @@
     <!-- ===== VIEW: EMPLOYEES ===== -->
     <section class="view" id="view-employees">
       <div class="user-admin-bar" id="empAdminBar" hidden></div>
-      <form class="add-user-form emp-add-card" id="addEmpForm" hidden autocomplete="off">
-        <h3 class="eac-title">เพิ่มพนักงานใหม่</h3>
-        <div class="eac-row">
-          <div class="field"><label for="neName">ชื่อ-นามสกุล</label><input type="text" id="neName" placeholder="เช่น ชัยวัฒน์ บุญมี" autocomplete="off"></div>
-          <div class="field"><label for="neWh">คลัง</label><select id="neWh"></select></div>
-          <div class="field"><label for="neDept">ฝั่ง</label><select id="neDept"></select></div>
-          <button type="button" class="btn-sm primary eac-add" id="createEmpBtn">＋ เพิ่ม</button>
-        </div>
-        <span class="form-hint" id="addEmpHint"></span>
-      </form>
+      <div class="c3-seg emp-tabs" id="empTabs" role="group" aria-label="มุมมองพนักงาน" hidden>
+        <button type="button" class="chip" data-emp-tab="sum" aria-pressed="true">สรุปรายคน</button>
+        <button type="button" class="chip" data-emp-tab="roster" aria-pressed="false">จัดการรายชื่อ</button>
+      </div>
       <div class="table-wrap" id="empRosterWrap" hidden>
         <table id="empRosterTable">
           <thead><tr><th>ชื่อ (รายชื่อพนักงาน)</th><th>คลัง</th><th>ฝั่ง</th><th>สถานะ</th><th>จัดการ</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
-      <div class="da-head">
-        <h2 class="da-title">สรุปรายคน</h2>
-        <button type="button" class="btn-sm" id="exportEmpCsvBtn" title="ดาวน์โหลดสรุปผลงานรายคนเป็นไฟล์ Excel — แยกชีทตามคลัง/แผนก">⬇ ส่งออก Excel รายคน (แยกแผนก)</button>
-      </div>
-      <div class="table-wrap">
-        <table id="employeesTable">
-          <thead id="employeesHead"><tr></tr></thead>
-          <tbody></tbody>
-        </table>
+      <div id="empSummary">
+        <div class="emp-strip" id="empStrip"></div>
+        <div class="card emp-card">
+          <div class="emp-tools">
+            <span class="mute">กดชื่อเพื่อดูรายละเอียด</span>
+            <button type="button" class="btn-sm" id="exportEmpCsvBtn" title="ดาวน์โหลดสรุปผลงานรายคนเป็นไฟล์ Excel — แยกชีทตามคลัง/แผนก">ส่งออก Excel (แยกชีทตามคลัง/แผนก)</button>
+          </div>
+          <div class="table-wrap">
+            <table id="employeesTable">
+              <thead id="employeesHead"><tr></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -400,6 +400,19 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="empAddModal" hidden>
+  <form class="modal emp-add-modal" id="addEmpForm" role="dialog" aria-modal="true" aria-labelledby="empAddTitle" autocomplete="off">
+    <h3 id="empAddTitle">เพิ่มรายชื่อพนักงาน</h3>
+    <div class="field"><label for="neName">ชื่อ-นามสกุล</label><input type="text" id="neName" placeholder="เช่น ชัยวัฒน์ บุญมี" autocomplete="off"></div>
+    <div class="field"><label for="neWh">คลัง</label><select id="neWh"></select></div>
+    <div class="field"><label for="neDept">ฝั่ง</label><select id="neDept"></select></div>
+    <span class="form-hint" id="addEmpHint" role="status"></span>
+    <div class="emp-add-foot">
+      <button type="button" class="btn-sm" id="cancelAddEmpBtn">ยกเลิก</button>
+      <button type="submit" class="btn-sm primary" id="createEmpBtn">เพิ่ม</button>
+    </div>
+  </form>
+</div>
 <!-- employee detail — full-width panel opened from the พนักงาน summary table -->
 <div class="modal-overlay emp-overlay" id="empModal" hidden>
   <div class="emp-panel">
@@ -446,6 +459,6 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="js/supabase-config.js?v=4"></script>
 <script src="js/anim.js?v=1"></script>
-<script src="js/admin.js?v=101"></script>
+<script src="js/admin.js?v=102"></script>
 </body>
 </html>

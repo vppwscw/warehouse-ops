@@ -729,6 +729,8 @@ tbody td{padding:10px 12px;}
 #confirmModal .modal-ic svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
 #confirmModal:has(#confirmYes.danger) .modal-ic{background:var(--crit-wash);color:var(--crit);}
 #confirmModal .modal-text{white-space:pre-line;}
+#confirmModal #confirmMatchInput{width:100%;height:46px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);font:inherit;}
+#confirmModal #confirmYes.danger:disabled{opacity:.45;cursor:not-allowed;}
 #confirmModal .modal-actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px;}
 #confirmModal .modal-actions .btn-sm{height:48px;border-radius:12px;font-size:15px;width:100%;}
 .emp-panel{border-radius:var(--r-3);box-shadow:0 24px 64px rgba(0,0,0,.35);border:0;}

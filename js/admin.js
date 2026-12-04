@@ -316,16 +316,26 @@ function confirmModal(text, opts){
     const ov  = document.getElementById('confirmModal');
     const yes = document.getElementById('confirmYes');
     const no  = document.getElementById('confirmNo');
+    const match = document.getElementById('confirmMatchInput');
     document.getElementById('confirmText').textContent = text;
     document.getElementById('confirmTitle').textContent = opts.title || 'ยืนยัน';
     yes.textContent = opts.yes || 'ตกลง';
     yes.className = 'btn-sm ' + (opts.danger ? 'danger' : 'primary');
+    if (match){
+      match.hidden = !opts.requireText;
+      match.value = '';
+      match.placeholder = opts.requireText ? `พิมพ์ ${(opts.requireText)} เพื่อยืนยัน` : '';
+      match.setAttribute('aria-label', 'พิมพ์ชื่อชนิดงานเพื่อยืนยันการลบ');
+      yes.disabled = !!opts.requireText;
+      if (opts.requireText) match.oninput = ()=>{ yes.disabled = match.value !== opts.requireText; };
+      else match.oninput = null;
+    }
     ov.hidden = false;
-    setTimeout(()=>no.focus(), 30);
-    function done(v){ ov.hidden = true; yes.removeEventListener('click', onYes); no.removeEventListener('click', onNo); ov.removeEventListener('keydown', onKey); resolve(v); }
-    function onYes(){ done(true); }
+    setTimeout(()=>opts.requireText ? match.focus() : no.focus(), 30);
+    function done(v){ ov.hidden = true; yes.disabled = false; if(match){ match.hidden = true; match.value = ''; match.oninput = null; } yes.removeEventListener('click', onYes); no.removeEventListener('click', onNo); ov.removeEventListener('keydown', onKey); resolve(v); }
+    function onYes(){ if (!yes.disabled) done(true); }
     function onNo(){ done(false); }
-    function onKey(e){ if (e.key === 'Escape') done(false); else if (e.key === 'Enter'){ if (document.activeElement === yes) done(true); else if (document.activeElement === no) done(false); } }
+    function onKey(e){ if (e.key === 'Escape') done(false); else if (e.key === 'Enter'){ if (document.activeElement === yes && !yes.disabled) done(true); else if (document.activeElement === no) done(false); } }
     yes.addEventListener('click', onYes);
     no.addEventListener('click', onNo);
     ov.addEventListener('keydown', onKey);
@@ -2103,16 +2113,38 @@ async function toggleTaskActive(id, next){
 }
 async function deleteTask(id){
   const t = taskList.find(x=>String(x.id)===String(id));
-  const go = await confirmModal(
-    `ลบชนิดงาน "${(t&&t.name)||''}" ถาวร?\nถ้ามีงานที่บันทึกไว้แล้วผูกอยู่ จะลบไม่ได้ — ให้ใช้ "ปิดใช้งาน" แทน`,
-    { danger:true, yes:'ลบถาวร' });
+  if (!t) return;
+  const isAdmin = isAdminP(profile);
+  const { count: expectedJobs, error: countError } = await sb.from('jobs').select('id', { count:'exact', head:true }).eq('task_id', id);
+  if (countError || !Number.isInteger(expectedJobs)){
+    toast('ตรวจจำนวนงานที่ผูกอยู่ไม่สำเร็จ: ' + mapDbError(countError || new Error('ไม่พบจำนวน')));
+    return;
+  }
+  if (expectedJobs > 0 && !isAdmin){
+    toast('ชนิดงานนี้มีงานผูกอยู่ — ใช้ "ปิดใช้งาน"');
+    return;
+  }
+  const go = expectedJobs > 0
+    ? await confirmModal(`ชนิดงาน: ${t.name}\nงานที่บันทึกไว้: ${expectedJobs} รายการ\n\nลบถาวร กู้คืนไม่ได้`, {
+        danger:true, yes:'ลบถาวร', title:'ลบชนิดงานและงานที่ผูกอยู่?', requireText:t.name })
+    : await confirmModal(`ลบชนิดงาน "${t.name}" ถาวร?`, { danger:true, yes:'ลบถาวร' });
   if (!go) return;
   try{
+    if (expectedJobs > 0){
+      const { data: deletedJobs, error: jobsError } = await sb.from('jobs').delete().eq('task_id', id).select('id');
+      if (jobsError) throw jobsError;
+      const deletedCount = Array.isArray(deletedJobs) ? deletedJobs.length : 0;
+      if (deletedCount !== expectedJobs){
+        toast(`ลบงานไม่ครบ: ลบได้ ${deletedCount} จาก ${expectedJobs} รายการ — หยุดก่อนลบชนิดงาน`);
+        return;
+      }
+    }
     const { data, error } = await sb.from('tasks').delete().eq('id', id).select('id');
     if (error) throw error;
     const ok = delCountOk(data, 1);
-    if (ok) await dropGroupIfEmpty(t);
-    await refreshTasksAdmin(); await loadTasksFromDb(); render();
+    if (!ok) return;
+    await dropGroupIfEmpty(t);
+    await refreshJobs(); await refreshTasksAdmin(); await loadTasksFromDb(); render();
     if (ok) toast('ลบแล้ว', 'ok');
   }catch(err){
     if (err.code === '23503' || /foreign key/i.test(err.message||'')){

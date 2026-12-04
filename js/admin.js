@@ -335,7 +335,7 @@ function confirmModal(text, opts){
 async function doLogout(){
   try { sessionStorage.removeItem('gw-app'); } catch (e) {}  // next person gets device routing again
   try { await sb.auth.signOut(); } catch (e) {}
-  profile = null; currentUser = null; jobs = []; roster = [];
+  profile = null; currentUser = null; jobs = []; roster = []; allJobs = null; allJobsStale = true;
   if (realtimeChannel){ sb.removeChannel(realtimeChannel); realtimeChannel = null; }
   goLogin();
 }
@@ -605,7 +605,7 @@ function goView(id){
   document.getElementById('addDeptOpenBtn').hidden = isReadOnly();
   if (id==='users') Promise.all([refreshUsers(), refreshScopes()]).then(renderUsersTable);
   if (id==='tasks') refreshTasksAdmin().then(render);
-  if (id==='employees') refreshEmployeesAll().then(render);
+  if (id==='employees'){ allJobsStale = true; refreshEmployeesAll().then(render); }
   render();
 }
 
@@ -867,6 +867,36 @@ function groupJobs(rows){
   return [...map.values()].map(g=>({...g, crew: (g.details && g.details.crew && g.details.crew.length) ? g.details.crew : [...g.crewNames]}));
 }
 
+// ---------- full job history (employees page) ----------
+// `jobs` holds only the newest rows; all-time totals need every row, so page through them.
+// The server may cap a page below the size asked for: advance by what came back, stop on empty.
+let allJobs = null, allJobsStale = true, allJobsLoad = null;
+const empJobs = () => allJobs || jobs;
+function loadAllJobs(){
+  if (allJobsLoad) return allJobsLoad;
+  allJobsStale = false;
+  allJobsLoad = (async()=>{
+    try{
+      const rows = new Map();   // by id: an insert while paging shifts rows into the next page
+      for (let from = 0;;){
+        const { data, error } = await sb.from('jobs')
+          .select('id,job_group_id,warehouse,department,task_id,employee_name,status,details,created_at')
+          .order('created_at', { ascending:false }).order('id').range(from, from + 999);
+        if (error) throw error;
+        if (!data.length) break;
+        data.forEach(r=>rows.set(r.id, r));
+        from += data.length;
+      }
+      allJobs = groupJobs([...rows.values()]);
+      return true;
+    }catch(e){
+      toast('โหลดประวัติงานทั้งหมดไม่สำเร็จ — เปิดหน้าพนักงานอีกครั้งเพื่อลองใหม่');
+      return false;
+    }finally{ allJobsLoad = null; }
+  })();
+  return allJobsLoad;
+}
+
 // ---------- filtering ----------
 function matchSearch(j){
   if (!searchTerm) return true;
@@ -879,7 +909,7 @@ function matchScope(j){
   if (deptFilter!=='ALL' && j.department!==deptFilter) return false;
   return true;
 }
-function filteredJobs(){
+function filteredJobs(source = jobs){
   const todayStr = todayISO();
   let fromStr = null, toStr = null;
   if (dateRange==='today') fromStr = todayStr;
@@ -887,7 +917,7 @@ function filteredJobs(){
   else if (dateRange==='month') fromStr = daysAgoISO(29);
   else if (dateRange==='custom'){ fromStr = dateFrom; toStr = dateTo; }
 
-  return jobs.filter(j=>{
+  return source.filter(j=>{
     const d = j.details || {};
     if (fromStr && d.date < fromStr) return false;
     if (toStr && d.date > toStr) return false;
@@ -989,8 +1019,11 @@ function personJobRows(name, list){
         empJobShare(t, d, cw), STATUS_LABEL[status] || status];
     });
 }
-function exportEmployeesXlsx(){
-  const closed = filteredJobs();
+async function exportEmployeesXlsx(){
+  if (!allJobs || allJobsStale || allJobsLoad){
+    if (!(await loadAllJobs())) return;   // never export capped totals
+  }
+  const closed = filteredJobs(allJobs);
   const people = peopleInScope();
   if (!people.length){ toast('ไม่มีพนักงานในขอบเขตนี้'); return; }
   if (typeof XLSX === 'undefined'){ toast('โหลดตัวสร้างไฟล์ Excel ไม่สำเร็จ — เช็คอินเทอร์เน็ตแล้วลองใหม่'); return; }
@@ -1001,7 +1034,7 @@ function exportEmployeesXlsx(){
     if (!groups.has(key)) groups.set(key, { summary:[], people:[] });
     const g = groups.get(key);
     const rangeStats = personOutputTotals(r.name, closed);
-    const totalStats = personOutputTotals(r.name, jobs);
+    const totalStats = personOutputTotals(r.name, allJobs);
     g.summary.push([
       r.name, WH_PLAIN[r.warehouse]||r.warehouse||'', deptName(r.department, r.warehouse),
       rangeStats.n, totalStats.n,
@@ -1052,7 +1085,7 @@ function peopleInScope(){
   const inWh = w => whFilter==='ALL' || w===whFilter;
   const byName = new Map(); // name -> {department, warehouse} (roster wins, else first job's)
   roster.forEach(r=>{ if (inDept(r.department) && inWh(r.warehouse)) byName.set(r.name, {department:r.department, warehouse:r.warehouse}); });
-  jobs.forEach(j=>{
+  empJobs().forEach(j=>{
     if (!inDept(j.department) || !inWh(j.warehouse)) return;
     (j.crew||[]).forEach(n=>{ if (!byName.has(n)) byName.set(n, {department:j.department, warehouse:j.warehouse}); });
   });
@@ -2306,7 +2339,7 @@ function renderEmpStrip(list, jobCount){
   const idle = list.filter(e=>!e.inRange).length;
   document.getElementById('empStrip').innerHTML = [
     [list.length, 'พนักงานในตัวกรอง'], [list.length - idle, 'มีงานในช่วงนี้'],
-    [jobCount, 'งานในช่วงที่เลือก'], [idle, 'ยังไม่มีงานในช่วงนี้', true],
+    [jobCount, 'งานในช่วงนี้ (1 งานนับครั้งเดียว)'], [idle, 'ยังไม่มีงานในช่วงนี้', true],
   ].map(([v,label,warn])=>`<div class="${warn && v ? 'warn' : ''}"><b class="num">${num(v)}</b><span>${label}</span></div>`).join('');
 }
 function renderEmployeesTable(closed){
@@ -2316,7 +2349,7 @@ function renderEmployeesTable(closed){
   const enriched = people.map(r=>({
     r,
     inRange: closed.filter(j=>(j.crew||[]).includes(r.name)).length,
-    total: jobs.filter(j=>(j.crew||[]).includes(r.name)).length,
+    total: allJobs ? allJobs.filter(j=>(j.crew||[]).includes(r.name)).length : null,
   }));
   renderEmpStrip(enriched, closed.length);
   if (!enriched.length){ tbody.innerHTML = emptyRow(5, 'ยังไม่มีพนักงานในขอบเขตนี้'); return; }
@@ -2332,7 +2365,7 @@ function renderEmployeesTable(closed){
       <td><span class="wh-tag">${esc(WH_PLAIN[r.warehouse]||r.warehouse||'–')}</span></td>
       <td>${deptCell}</td>
       <td><span class="emp-load"><b class="num">${num(inRange)}</b><span class="emp-meter" aria-hidden="true"><i style="width:${inRange/max*100}%"></i></span></span></td>
-      <td class="mono">${num(total)}</td>
+      <td class="mono">${total === null ? (allJobsLoad ? '…' : '–') : num(total)}</td>
     </tr>`;
   }).join('');
 }
@@ -2711,7 +2744,7 @@ function empPanelFrom(range){
   if (range==='year')  return nowBkk().getFullYear() + '-01-01';
   return null;   // 'all'
 }
-const empPanelJobs = () => jobs.filter(j => (j.crew||[]).includes(empPanel.name));
+const empPanelJobs = () => empJobs().filter(j => (j.crew||[]).includes(empPanel.name));
 // same date window drives the whole panel — KPIs, the คลัง/แผนก split, and the table
 function empRangedJobs(){
   const from = empPanelFrom(empPanel.range);
@@ -2721,7 +2754,7 @@ function empRangedJobs(){
 
 function openEmpPanel(name){
   empPanel = { name, range:'all', tab:'day' };
-  const mine = jobs.filter(j=>(j.crew||[]).includes(name));
+  const mine = empJobs().filter(j=>(j.crew||[]).includes(name));
   document.getElementById('emName').textContent   = name;
   document.getElementById('emAvatar').textContent = name.trim().slice(0,1);
 
@@ -3446,8 +3479,9 @@ function render(){
   } else if (activeView==='details'){
     renderDetailsTable(closed);
   } else if (activeView==='employees'){
+    if (allJobsStale && !allJobsLoad) loadAllJobs().then(()=>render());
     renderEmpRoster();
-    renderEmployeesTable(closed);
+    renderEmployeesTable(filteredJobs(empJobs()));
   } else if (activeView==='skillmatrix'){
     renderSkillMatrix();
   } else if (activeView==='tasks'){
@@ -3464,6 +3498,7 @@ async function refreshJobs(){
   const { data, error } = await sb.from('jobs').select('*').order('created_at', { ascending:false }).limit(2000);
   if (error) throw error;                 // jobs is critical — let refreshAll surface it
   jobs = groupJobs(data || []);
+  allJobsStale = true;
 }
 async function refreshRoster(){
   try{

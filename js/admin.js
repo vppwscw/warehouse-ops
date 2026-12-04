@@ -321,6 +321,7 @@ function confirmModal(text, opts){
     document.getElementById('confirmTitle').textContent = opts.title || 'ยืนยัน';
     yes.textContent = opts.yes || 'ตกลง';
     yes.className = 'btn-sm ' + (opts.danger ? 'danger' : 'primary');
+    let actionBusy = false;
     if (match){
       match.hidden = !opts.requireText;
       match.value = '';
@@ -332,10 +333,23 @@ function confirmModal(text, opts){
     }
     ov.hidden = false;
     setTimeout(()=>opts.requireText ? match.focus() : no.focus(), 30);
-    function done(v){ ov.hidden = true; yes.disabled = false; if(match){ match.hidden = true; match.value = ''; match.oninput = null; } yes.removeEventListener('click', onYes); no.removeEventListener('click', onNo); ov.removeEventListener('keydown', onKey); resolve(v); }
-    function onYes(){ if (!yes.disabled) done(true); }
+    function done(v){ ov.hidden = true; yes.disabled = false; no.disabled = false; if(match){ match.hidden = true; match.value = ''; match.oninput = null; } yes.removeEventListener('click', onYes); no.removeEventListener('click', onNo); ov.removeEventListener('keydown', onKey); resolve(v); }
+    function onYes(){
+      if (yes.disabled) return;
+      if (typeof opts.onConfirm !== 'function'){ done(true); return; }
+      const idleLabel = opts.yes || 'ตกลง';
+      actionBusy = true;
+      yes.disabled = true; no.disabled = true; yes.textContent = 'กำลังลบ...';
+      if (opts.onBusy) opts.onBusy(true);
+      Promise.resolve().then(()=>opts.onConfirm()).then(ok=>{
+        if (ok) done(true);
+        else { actionBusy = false; yes.disabled = false; no.disabled = false; yes.textContent = idleLabel; if (opts.onBusy) opts.onBusy(false); }
+      }).catch(()=>{
+        actionBusy = false; yes.disabled = false; no.disabled = false; yes.textContent = idleLabel; if (opts.onBusy) opts.onBusy(false);
+      });
+    }
     function onNo(){ done(false); }
-    function onKey(e){ if (e.key === 'Escape') done(false); else if (e.key === 'Enter'){ if (document.activeElement === yes && !yes.disabled) done(true); else if (document.activeElement === no) done(false); } }
+    function onKey(e){ if (e.key === 'Escape' && !actionBusy) done(false); else if (e.key === 'Enter'){ if (document.activeElement === yes && !yes.disabled) done(true); else if (document.activeElement === no && !no.disabled) done(false); } }
     yes.addEventListener('click', onYes);
     no.addEventListener('click', onNo);
     ov.addEventListener('keydown', onKey);
@@ -2111,47 +2125,73 @@ async function toggleTaskActive(id, next){
     await refreshTasksAdmin(); await loadTasksFromDb(); render();
   }catch(err){ toast('ทำรายการไม่สำเร็จ: ' + mapDbError(err)); }
 }
+const taskDeleteLocks = new Set();
+function taskDeleteRowBusy(id, busy){
+  const button = [...document.querySelectorAll('[data-task-del]')].find(x=>String(x.dataset.taskDel)===String(id));
+  if (!button) return;
+  if (busy){
+    if (!button.disabled) button.dataset.taskDeleteLabel = button.textContent;
+    button.disabled = true; button.textContent = 'กำลังลบ...';
+  }else{
+    button.disabled = false; button.textContent = button.dataset.taskDeleteLabel || 'ลบ';
+    delete button.dataset.taskDeleteLabel;
+  }
+}
 async function deleteTask(id){
-  const t = taskList.find(x=>String(x.id)===String(id));
-  if (!t) return;
-  const isAdmin = isAdminP(profile);
-  const { count: expectedJobs, error: countError } = await sb.from('jobs').select('id', { count:'exact', head:true }).eq('task_id', id);
-  if (countError || !Number.isInteger(expectedJobs)){
-    toast('ตรวจจำนวนงานที่ผูกอยู่ไม่สำเร็จ: ' + mapDbError(countError || new Error('ไม่พบจำนวน')));
-    return;
-  }
-  if (expectedJobs > 0 && !isAdmin){
-    toast('ชนิดงานนี้มีงานผูกอยู่ — ใช้ "ปิดใช้งาน"');
-    return;
-  }
-  const go = expectedJobs > 0
-    ? await confirmModal(`ชนิดงาน: ${t.name}\nงานที่บันทึกไว้: ${expectedJobs} รายการ\n\nลบถาวร กู้คืนไม่ได้`, {
-        danger:true, yes:'ลบถาวร', title:'ลบชนิดงานและงานที่ผูกอยู่?', requireText:t.name })
-    : await confirmModal(`ลบชนิดงาน "${t.name}" ถาวร?`, { danger:true, yes:'ลบถาวร' });
-  if (!go) return;
+  const lockKey = String(id);
+  if (taskDeleteLocks.has(lockKey)) return;
+  taskDeleteLocks.add(lockKey);
   try{
-    if (expectedJobs > 0){
-      const { data: deletedJobs, error: jobsError } = await sb.from('jobs').delete().eq('task_id', id).select('id');
-      if (jobsError) throw jobsError;
-      const deletedCount = Array.isArray(deletedJobs) ? deletedJobs.length : 0;
-      if (deletedCount !== expectedJobs){
-        toast(`ลบงานไม่ครบ: ลบได้ ${deletedCount} จาก ${expectedJobs} รายการ — หยุดก่อนลบชนิดงาน`);
-        return;
+    const t = taskList.find(x=>String(x.id)===lockKey);
+    if (!t) return;
+    const isAdmin = isAdminP(profile);
+    const { count: expectedJobs, error: countError } = await sb.from('jobs').select('id', { count:'exact', head:true }).eq('task_id', id);
+    if (countError || !Number.isInteger(expectedJobs)){
+      toast('ตรวจจำนวนงานที่ผูกอยู่ไม่สำเร็จ: ' + mapDbError(countError || new Error('ไม่พบจำนวน')));
+      return;
+    }
+    if (expectedJobs > 0 && !isAdmin){
+      toast('ชนิดงานนี้มีงานผูกอยู่ — ใช้ "ปิดใช้งาน"');
+      return;
+    }
+    const performDelete = async()=>{
+      try{
+        if (expectedJobs > 0){
+          const { data: deletedJobs, error: jobsError } = await sb.from('jobs').delete().eq('task_id', id).select('id');
+          if (jobsError) throw jobsError;
+          const deletedCount = Array.isArray(deletedJobs) ? deletedJobs.length : 0;
+          if (deletedCount !== expectedJobs){
+            toast(`ลบงานไม่ครบ: ลบได้ ${deletedCount} จาก ${expectedJobs} รายการ — หยุดก่อนลบชนิดงาน`);
+            return false;
+          }
+        }
+        const { data, error } = await sb.from('tasks').delete().eq('id', id).select('id');
+        if (error) throw error;
+        if (!delCountOk(data, 1)) return false;
+        await dropGroupIfEmpty(t);
+        toast('ลบแล้ว', 'ok');
+        return true;
+      }catch(err){
+        if (err.code === '23503' || /foreign key/i.test(err.message||'')){
+          toast('ชนิดงานนี้มีงานผูกอยู่ — ใช้ "ปิดใช้งาน" แทนการลบถาวร');
+        } else {
+          toast('ลบไม่สำเร็จ: ' + mapDbError(err));
+        }
+        return false;
       }
+    };
+    const opts = { danger:true, yes:'ลบถาวร', onConfirm:performDelete, onBusy:busy=>taskDeleteRowBusy(id, busy) };
+    const confirmed = expectedJobs > 0
+      ? await confirmModal(`ชนิดงาน: ${t.name}\nงานที่บันทึกไว้: ${expectedJobs} รายการ\n\nลบถาวร กู้คืนไม่ได้`, {
+          ...opts, title:'ลบชนิดงานและงานที่ผูกอยู่?', requireText:t.name })
+      : await confirmModal(`ลบชนิดงาน "${t.name}" ถาวร?`, opts);
+    if (confirmed){
+      try { await refreshJobs(); await refreshTasksAdmin(); await loadTasksFromDb(); render(); }
+      catch(err){ toast('ลบแล้ว แต่โหลดข้อมูลใหม่ไม่สำเร็จ: ' + mapDbError(err)); }
     }
-    const { data, error } = await sb.from('tasks').delete().eq('id', id).select('id');
-    if (error) throw error;
-    const ok = delCountOk(data, 1);
-    if (!ok) return;
-    await dropGroupIfEmpty(t);
-    await refreshJobs(); await refreshTasksAdmin(); await loadTasksFromDb(); render();
-    if (ok) toast('ลบแล้ว', 'ok');
-  }catch(err){
-    if (err.code === '23503' || /foreign key/i.test(err.message||'')){
-      toast('ชนิดงานนี้มีงานผูกอยู่ — ใช้ "ปิดใช้งาน" แทนการลบถาวร');
-    } else {
-      toast('ลบไม่สำเร็จ: ' + mapDbError(err));
-    }
+  }finally{
+    taskDeleteLocks.delete(lockKey);
+    taskDeleteRowBusy(id, false);
   }
 }
 

@@ -1,3 +1,55 @@
+// Short entrance and count-up effects only when a screen first opens.
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let lastMotionScreen = '';
+let pendingMotionScreen = '';
+function animateCountUp(root){
+  if (!root || !root.getClientRects().length || reduceMotion()) return;
+  root.querySelectorAll('.n').forEach(el=>{
+    const text=el.textContent.trim(), target=Number(text.replace(/,/g,''));
+    if (!Number.isFinite(target)) return;
+    const decimals=(text.split('.')[1]||'').length;
+    const formatter=new Intl.NumberFormat('en-US',{minimumFractionDigits:decimals,maximumFractionDigits:decimals});
+    const start=performance.now(), duration=240;
+    const tick=now=>{
+      const t=Math.min(1,(now-start)/duration), eased=1-Math.pow(1-t,3);
+      el.textContent=formatter.format(target*eased);
+      if(t<1) requestAnimationFrame(tick); else el.textContent=text;
+    };
+    el.textContent=formatter.format(0); requestAnimationFrame(tick);
+  });
+}
+function staggerItems(root, selector){
+  if (!root || reduceMotion()) return false;
+  const items=[...root.querySelectorAll(selector)].filter(el=>el.getClientRects().length).slice(0,8);
+  if (!items.length) return false;
+  items.forEach((el,i)=>el.animate([{opacity:0},{opacity:1}],
+    {duration:160,delay:i*18,easing:'ease-out',fill:'backwards'}));
+  return true;
+}
+function flushScreenMotion(screenId){
+  if (pendingMotionScreen!==screenId) return;
+  if (reduceMotion()){ pendingMotionScreen=''; return; }
+  const targets={
+    'screen-step1':['#deptTiles','.tile'],
+    'screen-step2':['#jobChoiceList','.job-choice'],
+    'screen-step3':['#empCheckList','.emp-check'],
+    'screen-history':['#historyList','.hist-card'],
+    'screen-tasks':['#taskMgmtList','.tg'],
+    'screen-manage':['#rosterCols','.roster-row']
+  };
+  const target=targets[screenId];
+  if (target){
+    const [container,selector]=target;
+    if (!staggerItems(document.querySelector(container),selector)) return;
+  } else if (screenId==='screen-success'){
+    const mark=document.querySelector('.ok-circle');
+    if (mark){mark.classList.remove('is-pop');void mark.offsetWidth;mark.classList.add('is-pop');}
+  }
+  if (screenId==='screen-step1') animateCountUp(document.getElementById('statRow'));
+  if (screenId==='screen-history' && isWorker()) animateCountUp(document.getElementById('histSummary'));
+  pendingMotionScreen='';
+}
+
 // Block pinch / double-tap zoom (iOS Safari ignores user-scalable=no)
 ["gesturestart","gesturechange"].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
 
@@ -577,7 +629,9 @@ function renderScreens(){
     screenId = 'screen-'+activeTab;
     title = TAB_TITLE[activeTab];
   }
+  if (screenId!==lastMotionScreen){ lastMotionScreen=screenId; pendingMotionScreen=screenId; }
   document.getElementById(screenId).classList.add('active');
+  flushScreenMotion(screenId);
   document.getElementById('topbarTitle').textContent = title;
   document.getElementById('backBtn').hidden = !showBack;
   const stepNo = {'screen-step1':1,'screen-step2':2,'screen-step3':3}[screenId];
@@ -626,7 +680,9 @@ function renderStep1(){
       <span><span class="t-name">${esc(deptName(d,oWhVal))}</span>${DEPT_SUB[d] ? `<span class="t-sub">${esc(DEPT_SUB[d])}</span>` : ''}</span>
       <span class="t-chev">${ICONS.chev}</span>
     </button>`).join('') || (oWhVal ? '<div class="empty-roster-inline">คลังนี้ยังไม่มีแผนกที่คุณดูแล</div>' : '');
+  flushScreenMotion('screen-step1');
 }
+
 // does step 1 offer any choice? (used to decide whether "back" from step 2 goes to step 1)
 function step1HasChoice(){
   if (myWarehouses().length > 1) return true;
@@ -673,6 +729,7 @@ function renderStep2(){
     : (canAdd
       ? `<div class="empty-roster-inline job-empty"><b>ยังไม่มีงานในแผนกนี้</b>เริ่มจากสร้างกลุ่มงาน แล้วตั้งชื่องาน<button type="button" class="job-add" data-add-template>+ สร้างกลุ่มงานแรก</button></div>`
       : `<div class="empty-roster-inline">ยังไม่มีงานในแผนกนี้ ติดต่อหัวหน้า</div>`);
+  flushScreenMotion('screen-step2');
 }
 
 // ================= STEP 3 =================
@@ -721,6 +778,7 @@ function renderCrewList(){
   if (rest.length) html += (home.length ? `<p class="hint" style="text-align:left;margin:14px 0 6px;">แผนกอื่น</p>` : '') + rest.map(item).join('');
   if (!html) html = `<div class="empty-roster-inline">${q ? 'ไม่พบชื่อที่ค้นหา' : 'ไม่มีรายชื่อใน'+esc(WH_PLAIN[tab]||tab)}</div>`;
   box.innerHTML = html;
+  flushScreenMotion('screen-step3');
 }
 function renderStep3(){
   const task = taskById(oTaskVal);
@@ -878,6 +936,7 @@ function renderTaskManager(){
         </div>`).join('')}</div>
     </div>`;
   }).join('');
+  flushScreenMotion('screen-tasks');
 }
 let addTaskLock = null; // {wh, dept} when opened from step 2 (locked)
 let taskGroupPick = null; // chosen group name, NEW_GROUP, or null
@@ -1209,6 +1268,7 @@ document.addEventListener('click', async (e)=>{
     const id = pickEmp.dataset.pickEmp;
     crew = crew.includes(id) ? crew.filter(n=>n!==id) : [...crew, id];
     renderCrewList();
+    if (crew.includes(id)){ const selected=[...document.querySelectorAll('[data-pick-emp]')].find(el=>el.dataset.pickEmp===id); selected?.classList.add('is-pop'); setTimeout(()=>selected?.classList.remove('is-pop'),240); }
     return;
   }
 
@@ -1378,6 +1438,7 @@ function renderRosterList(){
           <button type="button" class="icon-btn" data-roster-del="${esc(r.id)}" aria-label="ลบ ${esc(r.name)}">${ICONS.x}</button>
         </div>`;
       }).join('');
+  flushScreenMotion('screen-manage');
 }
 
 function openAddEmpModal(){
@@ -1537,7 +1598,7 @@ function renderHistory(){
       <div class="stat-card"><div class="n num">${(mins/60).toFixed(1)}</div><div class="l">ชั่วโมงรวม</div></div>`;
     sum.style.display = '';
   } else { sum.innerHTML = ''; sum.style.display = 'none'; }
-  if (filtered.length===0){ list.innerHTML=''; empty.hidden=false; return; }
+  if (filtered.length===0){ list.innerHTML=''; empty.hidden=false; flushScreenMotion('screen-history'); return; }
   empty.hidden=true;
   list.innerHTML = filtered.map(j=>{
     const task = taskById(j.task_id);
@@ -1563,6 +1624,7 @@ function renderHistory(){
       </div>
     </div>`;
   }).join('');
+  flushScreenMotion('screen-history');
 }
 
 // ================= MASTER RENDER =================

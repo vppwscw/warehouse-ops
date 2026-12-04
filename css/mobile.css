@@ -561,3 +561,18 @@ footer.build-footer{display:none;}
   .dt-box input:invalid:focus ~ .dt-ph{display:none;}
 }
 #recordModal .field:has(.dt-box) > label::after{content:" *";color:var(--crit);}
+
+
+/* Small mobile feedback only; no dimensions change. */
+button:not(:disabled),.hist-card,.roster-row,.matrix-emp-head{transition:transform .12s ease;}
+button:not(:disabled):active,.hist-card:active,.roster-row:active,.matrix-emp-head:active{transform:scale(.97);}
+.emp-check.is-pop .ec-box{animation:crew-pop .22s ease-out;}
+@keyframes crew-pop{50%{transform:scale(1.13);}}
+#openSubmitBtn{position:relative;isolation:isolate;overflow:hidden;}
+#openSubmitBtn::after{content:"";position:absolute;inset:0 auto 0 -55%;width:38%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.26),transparent);pointer-events:none;animation:submit-shimmer 2.8s ease-in-out infinite;}
+@keyframes submit-shimmer{0%,70%,100%{transform:translateX(0) skewX(-18deg);}35%{transform:translateX(430%) skewX(-18deg);}}
+.success-flash .ok-circle.is-pop{animation:success-pop .24s cubic-bezier(.2,.8,.3,1.2) both;}
+@keyframes success-pop{0%{transform:scale(.72);opacity:.65;}70%{transform:scale(1.08);}100%{transform:scale(1);opacity:1;}}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;}
+}

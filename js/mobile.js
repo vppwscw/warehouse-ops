@@ -378,7 +378,7 @@ document.getElementById('logoutBtn').addEventListener('click', ()=> logout());
 
 const _erpBtn = document.getElementById('erpBtn');
 if (_erpBtn){
-  _erpBtn.innerHTML = ICONS.erp + '<span>ERP</span>';
+  _erpBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg><span>กลับหน้าคอม</span>';
   _erpBtn.addEventListener('click', ()=>{ if (window.gwSwitchTo) window.gwSwitchTo('erp'); });
 }
 

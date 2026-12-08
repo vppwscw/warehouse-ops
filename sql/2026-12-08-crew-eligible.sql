@@ -10,13 +10,19 @@ set search_path = pg_catalog
 as $$
   select e.id
     from public.employees as e
-    join public.profiles as p on p.id = e.profile_id
-    join public.positions as pos on pos.id = p.position_id
+    left join public.profiles as p on p.id = e.profile_id
+    left join public.positions as pos on pos.id = p.position_id
    where auth.uid() is not null
      and e.active
-     and p.active
-     and p.role is distinct from 'ADMIN'
-     and pos.lv between 1 and 3;
+     and (
+       e.profile_id is null
+       or (
+         p.id is not null
+         and p.active
+         and p.role is distinct from 'ADMIN'
+         and (p.position_id is null or pos.lv between 1 and 3)
+       )
+     );
 $$;
 
 revoke all on function public.crew_eligible_employee_ids() from public;

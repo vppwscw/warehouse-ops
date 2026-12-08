@@ -2,7 +2,7 @@
 -- Eligibility follows lvOf(): profiles.position_id -> positions.lv.
 -- This function deliberately does not widen profiles SELECT access.
 create or replace function public.crew_eligible_employee_ids()
-returns setof uuid
+returns setof bigint
 language sql
 stable
 security definer

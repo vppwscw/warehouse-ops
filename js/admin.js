@@ -1235,7 +1235,7 @@ function unitTotals(set, weight){
 let dashSig = '', dashTips = {}, dashTipN = 0;
 const DASH_WD_FULL = ['จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์','อาทิตย์'];
 const fmtH = v => (Math.round(v*10)/10).toLocaleString('en-US');
-const jobMh = j => num((j.details||{}).mins) * Math.max(1, (j.crew||[]).length) / 60;   // man-hours
+const jobMh = j => num((j.details||{}).mins) / 60;   // job hours (shared by crew)
 const jobHour = j => { const m = /^(\d{1,2})/.exec((j.details||{}).start || ''); return m ? Math.min(23, +m[1]) : null; };
 const isoPlus = (iso, n) => { const d = new Date(iso+'T00:00:00'); d.setDate(d.getDate()+n); return d.toLocaleDateString('sv-SE'); };
 const shortDate = iso => `${+iso.slice(8,10)}/${+iso.slice(5,7)}`;
@@ -1328,7 +1328,7 @@ function renderDash(closed){
   const avgMin = l => { const w = l.filter(j=>j.details && j.details.mins!=null); return w.length ? sumOf(w, j=>num(j.details.mins))/w.length : 0; };
   const kpi = (lab, v, dl, series, u) => `<section class="card" tabindex="0" ${series.length ? tipAttr(lab+' ราย'+unit, [['สูงสุด',fmtH(Math.max(...series))+' '+u],['ต่ำสุด',fmtH(Math.min(...series))+' '+u],['ล่าสุด',fmtH(series[series.length-1])+' '+u]]) : ''}><div class="mute">${lab}</div><div class="big">${v}</div><div>${dl}</div>${spark(series)}</section>`;
   const kp = `<div class="kp">`
-    + kpi('ชั่วโมงคนรวม', fmtH(total), delta(total, prev && sumOf(prev, jobMh)), tot, 'ชม.คน')
+    + kpi('ชั่วโมงงานรวม', fmtH(total), delta(total, prev && sumOf(prev, jobMh)), tot, 'ชม.')
     + kpi('งานทั้งหมด', J.length, delta(J.length, prev && prev.length), buckets.map(b=>b.list.length), 'งาน')
     + kpi('เฉลี่ย นาที/งาน', Math.round(avgMin(J)), delta(avgMin(J), prev && avgMin(prev), true), buckets.map(b=>avgMin(b.list)), 'นาที')
     + kpi('คนทำงาน', peopleCount(J), delta(peopleCount(J), prev && peopleCount(prev)), buckets.map(b=>peopleCount(b.list)), 'คน')
@@ -1346,13 +1346,13 @@ function renderDash(closed){
   const every = Math.max(1, Math.ceil(buckets.length/10)), allLabels = buckets.length <= 16;
   const idx = Array.from({length:ticks+1}, (_,i)=>i);
   const trend = `<div class="leg">${codes.map(c=>`<span><i class="sw" style="background:${fill(c)}"></i>${esc(nameOf(c))}</span>`).join('')}<span><i class="dash-k"></i>${avgName} ${fmtH(avg)} ชม./${unit}</span></div>`
-    + `<div class="chart"><div class="yax"><small>ชม.คน</small>${idx.map(i=>`<span style="bottom:${i/ticks*100}%">${fmtH(i*st)}</span>`).join('')}</div>`
+    + `<div class="chart"><div class="yax"><small>ชม.</small>${idx.map(i=>`<span style="bottom:${i/ticks*100}%">${fmtH(i*st)}</span>`).join('')}</div>`
     + `<div class="plot">${idx.map(i=>`<hr style="bottom:${i/ticks*100}%">`).join('')}<div class="cols">`
     + buckets.map((b,x)=>{
         const v = tot[x];
         const parts = codes.map(c=>[c, sumOf(b.list.filter(j=>j.department===c), jobMh)]).filter(q=>q[1]>0);
         const rows = v ? parts.map(([c,n])=>[nameOf(c), fmtH(n)+' ชม. ('+Math.round(n/v*100)+'%)', fill(c)]) : [['ไม่มีงานบันทึก','–']];
-        return `<div class="col${v && x===peak?' peak':''}" tabindex="0" aria-label="${esc(b.label)} ${fmtH(v)} ชั่วโมงคน" ${tipAttr(b.label+' · '+fmtH(v)+' ชม.คน', rows, avg ? pctVs(v,avg)+' เทียบ'+avgName+' ('+fmtH(avg)+')' : '')}>`
+        return `<div class="col${v && x===peak?' peak':''}" tabindex="0" aria-label="${esc(b.label)} ${fmtH(v)} ชั่วโมง" ${tipAttr(b.label+' · '+fmtH(v)+' ชม.', rows, avg ? pctVs(v,avg)+' เทียบ'+avgName+' ('+fmtH(avg)+')' : '')}>`
           + `<div class="stack" style="height:${v/top*100}%">${v && (allLabels || x===peak) ? `<em>${fmtH(v)}</em>` : ''}${parts.map(([c,n])=>`<i style="height:${n/v*100}%;background:${fill(c)}"></i>`).join('')}</div>${v || !allLabels ? '' : '<u>ไม่มีงาน</u>'}</div>`;
       }).join('')
     + `</div><div class="avg" style="bottom:${avg/top*100}%"><span>${fmtH(avg)}</span></div></div></div>`
@@ -1363,19 +1363,20 @@ function renderDash(closed){
   const dl = codes.map(c=>{ const l = J.filter(j=>j.department===c);
     return { c, v:sumOf(l,jobMh), a:sumOf(l.filter(j=>j.warehouse!=='B'),jobMh), b:sumOf(l.filter(j=>j.warehouse==='B'),jobMh), n:l.length }; }).sort((x,y)=>y.v-x.v);
   const share = v => Math.round(v/(total||1)*100);
-  const dept = `<div class="rows">${dl.map(q=>`<div class="drow" tabindex="0" ${tipAttr(nameOf(q.c), [['ชั่วโมงคน',fmtH(q.v)+' ชม.'],['สัดส่วน',share(q.v)+'%'],['คลัง A',fmtH(q.a)+' ชม.'],['คลัง B',fmtH(q.b)+' ชม.'],['จำนวนงาน',q.n+' งาน']])}>`
+  const dept = `<div class="rows">${dl.map(q=>`<div class="drow" tabindex="0" ${tipAttr(nameOf(q.c), [['ชั่วโมงงาน',fmtH(q.v)+' ชม.'],['สัดส่วน',share(q.v)+'%'],['คลัง A',fmtH(q.a)+' ชม.'],['คลัง B',fmtH(q.b)+' ชม.'],['จำนวนงาน',q.n+' งาน']])}>`
     + `<div class="line"><b>${esc(nameOf(q.c))}</b><span><strong>${share(q.v)}%</strong> <span class="mute">${fmtH(q.v)} ชม.</span></span></div>`
     + `<div class="hbar"><i style="width:${q.a/(total||1)*100}%;background:${fill(q.c)}"></i><i style="width:${q.b/(total||1)*100}%;background:${fill(q.c)};opacity:.5"></i></div>`
     + `<div class="mute ab">คลัง A ${fmtH(q.a)} · คลัง B ${fmtH(q.b)}</div></div>`).join('')}</div>`
     + `<div class="key mute"><i></i>สีเข้ม = คลัง A <i style="opacity:.5"></i>สีจาง = คลัง B</div>`;
 
-  // rankings: tasks by man-hours, people by their own hours
+  // rankings: tasks by job hours, people by shared hours (duration / crew)
   const tm = new Map(), pm = new Map();
   J.forEach(j=>{
     const t = taskById(j.task_id), label = t ? t.label : (j.task_id || 'ไม่ทราบ');
     const te = tm.get(label) || { name:label, v:0, n:0, c:j.department }; te.v += jobMh(j); te.n++; tm.set(label, te);
-    const h = num((j.details||{}).mins)/60;
-    (j.crew||[]).filter(Boolean).forEach(n=>{
+    const crewNames = (j.crew||[]).filter(Boolean);
+    const h = num((j.details||{}).mins) / 60 / Math.max(1, crewNames.length);
+    crewNames.forEach(n=>{
       const p = pm.get(n) || { name:n, v:0, n:0, by:{} }; p.v += h; p.n++;
       p.by[j.department] = (p.by[j.department]||0) + h; pm.set(n, p);
     });
@@ -1390,7 +1391,7 @@ function renderDash(closed){
   };
   const ft = byV(tm)[0], fp = byV(pm)[0];
 
-  // heatmap table: weekday x start hour, man-hours, with row / column / grand totals
+  // heatmap table: weekday x start hour, job hours, with row / column / grand totals
   const M = DASH_WD_FULL.map(()=>hours.map(()=>0));
   HJ.forEach(j=>{
     const d = (j.details||{}).date, h = jobHour(j);
@@ -1403,14 +1404,14 @@ function renderDash(closed){
   const isPk = v => hmax > 0 && hmax - v < 1e-9;
   const pr = M.findIndex(r=>r.some(isPk)), pc = pr < 0 ? -1 : M[pr].findIndex(isPk);
   const heat = `<div class="hm-wrap"><table class="hm"><thead><tr><th scope="col">วัน / เวลา</th>${hours.map(h=>`<th scope="col">${h}:00</th>`).join('')}<th scope="col" class="tot">รวม</th></tr></thead><tbody>`
-    + DASH_WD_FULL.map((n,r)=>`<tr><th scope="row">${n}</th>${M[r].map((v,c)=>`<td class="l${lv(v)}${isPk(v)?' pk':''}" data-v="${v}" ${tipAttr(n+' '+hours[c]+':00–'+hours[c]+':59', [['ชั่วโมงคน', v?fmtH(v)+' ชม.คน':'ไม่มีงาน']], v ? Math.round(v/hmax*100)+'% ของช่องสูงสุด'+(isPk(v)?' · ช่องสูงสุด':'') : '')}>${nf(v)}</td>`).join('')}<td class="tot" data-row="${rowT[r]}">${nf(rowT[r])}</td></tr>`).join('')
+    + DASH_WD_FULL.map((n,r)=>`<tr><th scope="row">${n}</th>${M[r].map((v,c)=>`<td class="l${lv(v)}${isPk(v)?' pk':''}" data-v="${v}" ${tipAttr(n+' '+hours[c]+':00–'+hours[c]+':59', [['ชั่วโมงงาน', v?fmtH(v)+' ชม.':'ไม่มีงาน']], v ? Math.round(v/hmax*100)+'% ของช่องสูงสุด'+(isPk(v)?' · ช่องสูงสุด':'') : '')}>${nf(v)}</td>`).join('')}<td class="tot" data-row="${rowT[r]}">${nf(rowT[r])}</td></tr>`).join('')
     + `</tbody><tfoot><tr><th scope="row">รวม</th>${colT.map(v=>`<td class="tot" data-col="${v}">${nf(v)}</td>`).join('')}<td class="tot all" data-all="${grand}">${nf(grand)}</td></tr></tfoot></table></div>`
-    + `<div class="scale"><b>ชม.คน</b><span><i class="l0"></i>– ไม่มี</span>${hmax ? [1,2,3,4,5].map(k=>`<span><i class="l${k}"></i>${k===1?'>0':'>'+fmtH(hmax*(k-1)/5)}–${fmtH(hmax*k/5)}</span>`).join('') : ''}<span><i class="pk"></i>สูงสุด</span>${single?'<span>· ข้อมูล 7 วันล่าสุด</span>':''}</div>`;
-  const heatNote = pr >= 0 ? `หนาแน่นสุด ${DASH_WD_FULL[pr]} ${hours[pc]}:00 · ${fmtH(hmax)} ชม.คน` : '';
+    + `<div class="scale"><b>ชม.</b><span><i class="l0"></i>– ไม่มี</span>${hmax ? [1,2,3,4,5].map(k=>`<span><i class="l${k}"></i>${k===1?'>0':'>'+fmtH(hmax*(k-1)/5)}–${fmtH(hmax*k/5)}</span>`).join('') : ''}<span><i class="pk"></i>สูงสุด</span>${single?'<span>· ข้อมูล 7 วันล่าสุด</span>':''}</div>`;
+  const heatNote = pr >= 0 ? `หนาแน่นสุด ${DASH_WD_FULL[pr]} ${hours[pc]}:00 · ${fmtH(hmax)} ชม.` : '';
 
   dkEl('dkRoot').className = 'dash' + anim;
   dkEl('dkRoot').innerHTML = kp
-    + box('tr', `ชั่วโมงคนราย${unit}`, trendNote, trend)
+    + box('tr', `ชั่วโมงงานราย${unit}`, trendNote, trend)
     + box('dp', 'สัดส่วนแผนก', dl[0] ? `${esc(nameOf(dl[0].c))} มากสุด ${share(dl[0].v)}%` : '', dept)
     + box('tk', 'ชนิดงานยอดนิยม', ft ? `อันดับ 1 กินแรงงาน ${share(ft.v)}%` : '', rank(tm, true))
     + box('rk', 'ผลงานสูงสุด', fp ? `${esc(fp.name)} ${fmtH(fp.v)} ชม.` : '', rank(pm, false))

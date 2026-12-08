@@ -743,6 +743,18 @@ function renderStep2(){
   flushScreenMotion('screen-step2');
 }
 
+// LV4+ and ADMIN must not be selectable as crew when recording jobs.
+function isCrewEligible(r){
+  if (!r) return false;
+  if (profile && r.profile_id && profile.id && String(r.profile_id) === String(profile.id)){
+    if (isAdmin() || myLv() >= 4) return false;
+  }
+  const p = r.profiles ? (Array.isArray(r.profiles) ? r.profiles[0] : r.profiles) : r;
+  if (p && p.role === 'ADMIN') return false;
+  if (lvOf(p) >= 4) return false;
+  return true;
+}
+
 // ================= STEP 3 =================
 function syncCrewNext(){
   const b = document.getElementById('crewNextBtn');
@@ -776,8 +788,8 @@ function renderCrewList(){
   const inTab = r => (r.warehouse||oWhVal) === tab;
   const match = r => !q || String(r.name).toLowerCase().includes(q);
   const isHome = r => tab===oWhVal && r.department===oDeptVal;
-  const home = roster.filter(r=>inTab(r) && isHome(r) && match(r)).sort(byName);
-  const rest = roster.filter(r=>inTab(r) && !isHome(r) && match(r)).sort(byName);
+  const home = roster.filter(r=>isCrewEligible(r) && inTab(r) && isHome(r) && match(r)).sort(byName);
+  const rest = roster.filter(r=>isCrewEligible(r) && inTab(r) && !isHome(r) && match(r)).sort(byName);
   const item = r => `
       <button type="button" class="emp-check" data-pick-emp="${esc(r.id)}" aria-pressed="${crew.includes(String(r.id))}">
         <span class="ec-av">${esc(Array.from(String(r.name).trim())[0]||'')}</span>
@@ -1185,7 +1197,7 @@ async function saveJob(){
   if (crew.length===0){ hint.textContent='แตะเลือกคนอย่างน้อย 1 คนก่อน'; return; }
   const task = taskById(oTaskVal);
   if (!task){ hint.textContent='เลือกชนิดงานก่อน'; return; }
-  const crewMembers = crew.map(id => roster.find(r=>String(r.id)===String(id))).filter(Boolean);
+  const crewMembers = crew.map(id => roster.find(r=>String(r.id)===String(id))).filter(isCrewEligible);
   if (crewMembers.length===0){ hint.textContent='ไม่พบรายชื่อที่เลือก ลองใหม่'; return; }
   const date = document.getElementById('d-date').value;
   const start = document.getElementById('d-start').value;
@@ -1277,6 +1289,8 @@ document.addEventListener('click', async (e)=>{
   const pickEmp = e.target.closest('[data-pick-emp]');
   if (pickEmp){
     const id = pickEmp.dataset.pickEmp;
+    const emp = roster.find(r=>String(r.id)===String(id));
+    if (!isCrewEligible(emp)) return;
     crew = crew.includes(id) ? crew.filter(n=>n!==id) : [...crew, id];
     renderCrewList();
     if (crew.includes(id)){ const selected=[...document.querySelectorAll('[data-pick-emp]')].find(el=>el.dataset.pickEmp===id); selected?.classList.add('is-pop'); setTimeout(()=>selected?.classList.remove('is-pop'),240); }
@@ -1656,8 +1670,10 @@ function render(){
 // ================= DATA REFRESH =================
 async function refreshRoster(){
   try{
-    let q = sb.from('employees').select('*').eq('active', true).order('name');
-    const { data, error } = await q;
+    let { data, error } = await sb.from('employees').select('*, profiles(role, position_id)').eq('active', true).order('name');
+    if (error){
+      ({ data, error } = await sb.from('employees').select('*').eq('active', true).order('name'));
+    }
     if (error) throw error;
     roster = data || [];
     return true;

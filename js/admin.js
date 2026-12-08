@@ -459,7 +459,7 @@ const SECONDARY = [
 ];
 const ALL_NAV = [...NAV, ...SECONDARY];
 
-const canSwitchToRecord = () => !!profile && allowedApps(profile).includes('mobile') && (isAdminP(profile) || lvOf(profile) >= 3);
+const canSwitchToRecord = () => !!profile && isAdminP(profile) || (!!profile && lvOf(profile) >= 3);
 
 // adminOnly items (ตำแหน่ง & LV) only show for ADMIN — rebuilt on login/logout
 function renderNav(){
@@ -474,14 +474,14 @@ function renderNav(){
   <button type="button" class="navbtn" data-view="${n.id}" data-tip="${n.label}" aria-current="${n.id===activeView}">
     <span class="nav-ic">${ICONS[n.icon]}</span><span class="nav-tx">${n.label}</span>
   </button>`).join('') + (showRec ? `
-  <button type="button" class="navbtn" data-app-switch="mobile" data-tip="บันทึกงาน" aria-label="บันทึกงาน">
+  <button type="button" class="navbtn" data-view="record" data-tip="บันทึกงาน" aria-label="บันทึกงาน">
     <span class="nav-ic">${ICONS.bolt}</span><span class="nav-tx">บันทึกงาน</span>
   </button>` : '');
   document.getElementById('botNav').innerHTML = items.map(n=>`
   <button type="button" class="botbtn" data-view="${n.id}" aria-current="${n.id===activeView}">
     ${ICONS[n.icon]}<span>${n.short}</span>
   </button>`).join('') + (showRec ? `
-  <button type="button" class="botbtn" data-app-switch="mobile">
+  <button type="button" class="botbtn" data-view="record">
     ${ICONS.bolt}<span>บันทึก</span>
   </button>` : '');
 }
@@ -546,6 +546,7 @@ const VIEW_FILTERS = {
   employees: ['range','wh','dept','search'],
   skillmatrix: [],   // the Skill page has its own warehouse tabs, search and dept chips
   users:     [],   // users view has its own search + tabs
+  record:    [],   // record page has its own today / warehouse / department filters
 };
 function syncFilterbar(){
   const show = VIEW_FILTERS[activeView] || ['range','wh','dept','search'];
@@ -626,6 +627,7 @@ function applyCustomRange(){
 
 function goView(id){
   if (id === 'queue') id = 'dashboard';   // approval queue removed 2026-11-24
+  if (id === 'record' && !canSwitchToRecord()) return;
   if (id === 'users' && !canManageUsers()){ openProfileModal(); return; }
   if (id === 'positions'){ id = isUserAdminFull() ? 'users' : 'dashboard'; if (id==='users') setTimeout(openPosModal, 0); }
   activeView = id;
@@ -640,6 +642,7 @@ function goView(id){
   if (id==='users') Promise.all([refreshUsers(), refreshScopes()]).then(renderUsersTable);
   if (id==='tasks') refreshTasksAdmin().then(render);
   if (id==='employees'){ allJobsStale = true; refreshEmployeesAll().then(render); }
+  if (id==='record') { dateRange='today'; refreshRecordCrew(); renderRecordPage(); }
   render();
 }
 
@@ -1118,7 +1121,7 @@ async function exportEmployeesXlsx(){
 function formatResult(details, task){
   if (!task || !details) return '–';
   if (task.unit==='containers') return `${num(details.containers)} ตู้ / ${num(details.vehicles) || (num(details.containers)*(task.vehiclesPerContainer||56))} คัน`;
-  let s = `${num(details.qty)} ${task.unitLabel}`;
+  let s = `${num(details.qty)} ${details.unitLabel || task.unitLabel}`;
   if (task.hasIssue && details.hasIssue) s += ` · มีปัญหา ${num(details.issueCount)} คัน`;
   return s;
 }
@@ -3564,6 +3567,110 @@ function showViewState(kind){
     : skeletonHTML();
 }
 
+// ---------- in-ERP job recording (same jobs/tasks/task_groups model as mobile) ----------
+const REC = { date:todayISO(), wh:'', dept:'', step:1, group:'', task:null, unit:'', crew:new Set(), people:[], eligible:null, groups:[], tasks:[], busy:false, pending:null };
+const recAllowedPairs = () => {
+  if (!profile) return [];
+  const out=[];
+  if (isAdminP(profile)) WH_KEYS.forEach(w=>deptKeysFor(w).forEach(d=>out.push({warehouse:w,department:d})));
+  else {
+    const lv=lvOf(profile), home=profile.warehouse;
+    if (lv>=5) WH_KEYS.forEach(w=>deptKeysFor(w).forEach(d=>out.push({warehouse:w,department:d})));
+    else if (lv===4 && home) deptKeysFor(home).forEach(d=>out.push({warehouse:home,department:d}));
+    else if (lv>=3 && home && profile.department) out.push({warehouse:home,department:profile.department});
+    (scopes||[]).filter(s=>s.profile_id===currentUser.id).forEach(s=>out.push({warehouse:s.warehouse,department:s.department}));
+  }
+  return [...new Map(out.map(p=>[p.warehouse+'|'+p.department,p])).values()];
+};
+function renderRecordFilters(){
+  const pairs=recAllowedPairs(), whs=[...new Set(pairs.map(p=>p.warehouse))];
+  if (!whs.includes(REC.wh)) REC.wh=whs[0]||'';
+  const w=document.getElementById('recordWh'), d=document.getElementById('recordDept'); if(!w||!d)return;
+  w.innerHTML=whs.map(x=>`<option value="${esc(x)}">${esc(WH_PLAIN[x]||x)}</option>`).join(''); w.value=REC.wh;
+  const ds=[...new Set(pairs.filter(p=>p.warehouse===REC.wh).map(p=>p.department))];
+  if(!ds.includes(REC.dept)) REC.dept=ds[0]||'';
+  d.innerHTML=ds.map(x=>`<option value="${esc(x)}">${esc(deptName(x,REC.wh))}</option>`).join(''); d.value=REC.dept;
+  w.disabled=whs.length<2; d.disabled=ds.length<2;
+}
+function renderRecordPage(){
+  renderRecordFilters();
+  const input=document.getElementById('recordDay'); if(input){input.max=todayISO();input.value=REC.date;}
+  document.getElementById('recordToday').setAttribute('aria-pressed',String(REC.date===todayISO()));
+  const rows=(jobs||[]).filter(j=>j.details&&j.details.date===REC.date&&j.warehouse===REC.wh&&j.department===REC.dept)
+    .sort((a,b)=>String(b.details.start||'').localeCompare(String(a.details.start||'')));
+  const body=document.getElementById('recordRows');
+  body.innerHTML=rows.map(j=>{const t=taskById(j.task_id),d=j.details||{};return `<tr><td>${esc(d.start||'–')}–${esc(d.end||'–')}</td><td>${esc(WH_PLAIN[j.warehouse]||j.warehouse)} · ${esc(deptName(j.department,j.warehouse))}</td><td>${esc(t?t.label:j.task_id)}</td><td>${esc(d.qty??'–')} ${esc(d.unitLabel||(t&&t.unitLabel)||'')}</td><td>${esc((j.crew||[]).join(', ')||'–')}</td><td>${esc(j.employee_name||'–')}</td></tr>`;}).join('')||'<tr><td colspan="6" class="empty">ยังไม่มีงานในวันที่เลือก</td></tr>';
+  document.getElementById('recordCount').textContent=`${rows.length} รายการ · ${fmtThaiDate(REC.date)||REC.date}`;
+}
+function recModal(){return document.getElementById('recordWizard');}
+function closeRecordWizard(){const m=recModal();if(m)m.remove();}
+function showRecordWizard(step){
+  REC.step=step;
+  let m=recModal(); if(!m){m=document.createElement('div');m.id='recordWizard';m.className='record-overlay';document.body.appendChild(m);}
+  const selectedGroup=REC.group||'เลือกกลุ่มงาน';
+  const taskGroups=[...new Set(REC.tasks.map(t=>String(t.task_group||'ทั่วไป').trim()).filter(Boolean))];
+  const groups=[...new Set([...REC.groups.map(g=>g.name),...taskGroups])];
+  let content='';
+  if(step===1) content=`<h2>เลือกกลุ่มงาน</h2><p class="record-summary">คลัง ${esc(WH_PLAIN[REC.wh]||REC.wh)} · ${esc(deptName(REC.dept,REC.wh))}</p><div class="record-options">${groups.map(g=>`<button type="button" data-rec-group="${esc(g)}" class="record-option ${REC.group===g?'selected':''}">${esc(g)}</button>`).join('')||'<p>ยังไม่มีกลุ่มงาน</p>'}</div><form id="recGroupForm" class="record-create"><input name="name" maxlength="80" placeholder="ชื่อกลุ่มงานใหม่" required><button class="btn-sm" type="submit">＋ สร้างกลุ่มงานใหม่</button></form><p id="recCreateError" class="record-error" role="alert"></p>`;
+  if(step===2) content=`<h2>เลือกชนิดงาน</h2><p class="record-summary">${esc(selectedGroup)}</p><div class="record-options">${REC.tasks.filter(t=>(String(t.task_group||'').trim()||'ทั่วไป')===REC.group).map(t=>`<button type="button" data-rec-task="${esc(t.id)}" class="record-option ${REC.task&&REC.task.id===t.id?'selected':''}"><b>${esc(t.name)}</b><small>${esc(t.unit_label||'จำนวน')}${t.fixed_qty?` · ล็อก ${esc(t.fixed_qty)}`:''}</small></button>`).join('')||'<p>ยังไม่มีชนิดงานในกลุ่มนี้</p>'}</div><form id="recTaskForm" class="record-create"><input name="name" maxlength="100" placeholder="ชื่อชนิดงานใหม่" required><input name="unit" maxlength="30" placeholder="หน่วยนับ เช่น ชิ้น / คัน" required><button class="btn-sm" type="submit">＋ สร้างชนิดงาน</button></form><p id="recCreateError" class="record-error" role="alert"></p>`;
+  if(step===3) content=`<h2>หน่วยนับ</h2><p class="record-summary">${esc(REC.task?.name||'')} · ${esc(REC.group)}</p><label class="record-field">หน่วย QTY<input id="recUnit" list="recUnits" maxlength="30" value="${esc(REC.unit)}"><datalist id="recUnits"><option value="คัน"><option value="ชิ้น"><option value="กล่อง"><option value="ตู้"><option value="จำนวน"></datalist></label><p class="sub">หน่วยเริ่มต้นจากชนิดงาน แก้ได้สำหรับงานนี้</p>`;
+  if(step===4){const failed=REC.eligible!=='ok',q=document.getElementById('recPeopleSearch')?.value.trim().toLowerCase()||'';content=`<h2>รายละเอียดงาน</h2><p class="record-summary">${esc(REC.group)} · ${esc(REC.task?.name||'')} · ${esc(REC.unit)}</p><div class="record-grid"><label class="record-field">จำนวน<input id="recQty" type="number" min="0" step="any" value="${esc(REC.task?.fixed_qty||'')}" ${REC.task?.fixed_qty?'readonly':''} required></label><label class="record-field">วันที่<input id="recDate" type="date" min="${daysAgoISO(3)}" max="${todayISO()}" value="${esc(REC.date)}"></label><label class="record-field">เวลาเริ่ม<input id="recStart" type="time" value="08:00"></label><label class="record-field">เวลาจบ<input id="recEnd" type="time" value="09:00"></label></div><label class="record-field">ค้นหาพนักงาน<input id="recPeopleSearch" type="search" placeholder="พิมพ์ชื่อ"></label><div class="record-people">${failed?`<p class="record-error">${esc(REC.eligible==='loading'?'กำลังตรวจสอบสิทธิ์และรายชื่อผู้ทำงาน…':REC.eligible)}</p>`:REC.people.filter(p=>!q||String(p.name).toLowerCase().includes(q)).map(p=>`<label><input type="checkbox" data-rec-person="${esc(p.id)}" ${REC.crew.has(String(p.id))?'checked':''}><span>${esc(p.name)} <small>${esc(WH_PLAIN[p.warehouse]||p.warehouse||'')} · ${esc(deptName(p.department,p.warehouse))}</small></span></label>`).join('')||'<p>ไม่พบรายชื่อพนักงานที่มีสิทธิ์</p>'}</div><p id="recError" class="record-error" role="alert"></p>`;}
+  m.innerHTML=`<div class="record-dialog" role="dialog" aria-modal="true" aria-labelledby="recTitle"><button type="button" class="record-close" data-rec-close aria-label="ปิด">×</button><div class="record-steps">${['กลุ่มงาน','ชนิดงาน','หน่วย','รายละเอียด'].map((x,i)=>`<span class="${step===i+1?'active':''}">${i+1} ${x}</span>`).join('')}</div><div id="recTitle" class="sr">บันทึกงาน</div>${content}<div class="record-actions"><button type="button" class="btn-sm" data-rec-back ${step===1?'disabled':''}>ย้อนกลับ</button><button type="button" class="btn-sm primary" data-rec-next>${step===4?'บันทึกงาน':'ถัดไป'}</button></div></div>`;
+  m.classList.add('open');
+  if(step===4&&REC.eligible===null) loadRecordCrew();
+}
+async function loadRecordCrew(){
+  REC.eligible='loading'; showRecordWizard(4);
+  const [emp,rpc]=await Promise.all([sb.from('employees').select('*').eq('active',true).order('name'),sb.rpc('crew_eligible_employee_ids')]);
+  if(emp.error||rpc.error||!Array.isArray(rpc.data)){REC.eligible=(rpc.error&&rpc.error.message)||(emp.error&&emp.error.message)||'ตรวจสอบสิทธิ์ผู้ทำงานไม่สำเร็จ กรุณาลองใหม่';REC.people=[];}
+  else {const ids=new Set(rpc.data.map(String));REC.people=(emp.data||[]).filter(p=>ids.has(String(p.id)));REC.crew=new Set([...REC.crew].filter(id=>ids.has(String(id))));REC.eligible='ok';}
+  showRecordWizard(4);
+}
+function recordWizardEvents(){
+  document.getElementById('recordAddBtn')?.addEventListener('click',async()=>{if(!canSwitchToRecord())return;REC.group='';REC.task=null;REC.crew.clear();REC.people=[];REC.eligible=null;REC.date=REC.date||todayISO();const [g,t]=await Promise.all([sb.from('task_groups').select('warehouse,department,name').eq('warehouse',REC.wh).eq('department',REC.dept),sb.from('tasks').select('*').eq('active',true).eq('warehouse',REC.wh).eq('department',REC.dept)]);REC.groups=g.error?[]:(g.data||[]);REC.tasks=t.error?[]:(t.data||[]);showRecordWizard(1);});
+  document.getElementById('recordWh')?.addEventListener('change',e=>{REC.wh=e.target.value;REC.dept='';renderRecordPage();});
+  document.getElementById('recordDept')?.addEventListener('change',e=>{REC.dept=e.target.value;renderRecordPage();});
+  document.getElementById('recordDay')?.addEventListener('change',e=>{REC.date=e.target.value;renderRecordPage();});
+  document.getElementById('recordToday')?.addEventListener('click',()=>{REC.date=todayISO();renderRecordPage();});
+  document.addEventListener('click',async e=>{
+    const b=e.target.closest('[data-rec-group],[data-rec-task],[data-rec-back],[data-rec-next],[data-rec-close]');if(!b)return;
+    if(b.hasAttribute('data-rec-close')){closeRecordWizard();return;}
+    if(b.dataset.recGroup!==undefined){REC.group=b.dataset.recGroup;showRecordWizard(1);return;}
+    if(b.dataset.recTask){REC.task=REC.tasks.find(t=>t.id===b.dataset.recTask)||null;REC.unit=REC.task?.unit_label||'จำนวน';showRecordWizard(2);return;}
+    if(b.hasAttribute('data-rec-back')){showRecordWizard(Math.max(1,REC.step-1));return;}
+    if(REC.step===1){if(!REC.group){alert('เลือกหรือสร้างกลุ่มงานก่อน');return;}showRecordWizard(2);return;}
+    if(REC.step===2){if(!REC.task){alert('เลือกชนิดงานก่อน');return;}REC.unit=REC.task.unit_label||'จำนวน';showRecordWizard(3);return;}
+    if(REC.step===3){REC.unit=(document.getElementById('recUnit').value||'').trim();if(!REC.unit){alert('กรอกหน่วยนับก่อน');return;}showRecordWizard(4);return;}
+    await saveRecordWizard(b);
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&recModal())closeRecordWizard();});
+  document.addEventListener('click',e=>{if(e.target===recModal())closeRecordWizard();});
+  document.addEventListener('change',e=>{if(e.target.matches('[data-rec-person]')){const id=String(e.target.dataset.recPerson);e.target.checked?REC.crew.add(id):REC.crew.delete(id);}});
+  document.addEventListener('input',e=>{if(e.target.id==='recPeopleSearch'&&REC.step===4){const q=e.target.value;showRecordWizard(4);const input=document.getElementById('recPeopleSearch');input.value=q;input.focus();}});
+  document.addEventListener('submit',async e=>{
+    if(e.target.id==='recGroupForm'){e.preventDefault();const name=new FormData(e.target).get('name').trim();if(!name)return;const {error}=await sb.from('task_groups').insert({warehouse:REC.wh,department:REC.dept,name});if(error&&error.code!=='23505'){document.getElementById('recCreateError').textContent='สร้างกลุ่มไม่สำเร็จ: '+mapDbError(error);return;}REC.group=name;REC.groups.push({name});showRecordWizard(2);}
+    if(e.target.id==='recTaskForm'){e.preventDefault();const fd=new FormData(e.target),name=fd.get('name').trim(),unit=fd.get('unit').trim();if(!name||!unit)return;const norm=s=>String(s||'').toLowerCase().replace(/\s+/g,'');if(REC.tasks.some(t=>norm(t.name)===norm(name))){document.getElementById('recCreateError').textContent='มีงานชื่อนี้แล้ว';return;}const id=REC.wh.toLowerCase()+'_'+REC.dept.toLowerCase()+'_'+Date.now();const {error}=await sb.from('tasks').insert({id,warehouse:REC.wh,department:REC.dept,name,active:true,unit_label:unit,task_group:REC.group==='ทั่วไป'?null:REC.group,fixed_qty:null});if(error){document.getElementById('recCreateError').textContent='สร้างชนิดงานไม่สำเร็จ: '+mapDbError(error);return;}const task={id,warehouse:REC.wh,department:REC.dept,name,active:true,unit_label:unit,task_group:REC.group};REC.tasks.push(task);REC.task=task;REC.unit=unit;showRecordWizard(3);await refreshTasksAdmin();}
+  });
+}
+async function saveRecordWizard(btn){
+  const errEl=document.getElementById('recError'),fail=s=>{if(errEl)errEl.textContent=s;};
+  if(REC.busy)return; if(REC.eligible!=='ok'){fail('ยังตรวจสอบสิทธิ์รายชื่อไม่ได้ กรุณาปิดแล้วเปิดใหม่');return;}
+  if(!REC.crew.size){fail('เลือกผู้ทำงานอย่างน้อย 1 คน');return;}
+  const date=document.getElementById('recDate').value,start=document.getElementById('recStart').value,end=document.getElementById('recEnd').value,qty=Number(document.getElementById('recQty').value);
+  if(date>todayISO()||date<daysAgoISO(3)){fail('เลือกวันที่ย้อนหลังได้ไม่เกิน 3 วัน');return;} if(!start||!end||end<=start){fail('เวลาจบต้องหลังเวลาเริ่ม');return;}if(!Number.isFinite(qty)||qty<0||document.getElementById('recQty').value===''){fail('กรอกจำนวนตั้งแต่ 0 ขึ้นไป');return;}
+  const ids=new Set(REC.eligible==='ok'?REC.people.map(p=>String(p.id)):[]),members=[...REC.crew].filter(id=>ids.has(id)).map(id=>REC.people.find(p=>String(p.id)===id));if(members.length!==REC.crew.size){fail('รายชื่อผู้ทำงานเปลี่ยน กรุณาเลือกใหม่');return;}
+  const [hh,mm]=end.split(':').map(Number),[sh,sm]=start.split(':').map(Number),mins=(hh*60+mm)-(sh*60+sm),details={date,start,end,mins,qty,unitLabel:REC.unit,crew:members.map(p=>p.name)};
+  const key=JSON.stringify([REC.wh,REC.dept,REC.task.id,[...REC.crew].sort(),details]);
+  if(!REC.pending||REC.pending.key!==key)REC.pending={key,id:crypto.randomUUID()};
+  const groupId=REC.pending.id,now=new Date().toISOString(),startedAt=new Date(`${date}T${start}:00+07:00`).toISOString(),endedAt=new Date(`${date}T${end}:00+07:00`).toISOString();
+  const rows=members.map(p=>({warehouse:REC.wh,department:REC.dept,task_id:REC.task.id,employee_id:p.id,employee_name:p.name,created_by:currentUser.id,status:'approved',approved_by:currentUser.id,approved_at:now,job_group_id:groupId,started_at:startedAt,ended_at:endedAt,details}));
+  REC.busy=true;btn.disabled=true;btn.textContent='กำลังบันทึก…';
+  try{const exists=async()=>{const q=await sb.from('jobs').select('id').eq('job_group_id',groupId).limit(1);return !q.error&&!!q.data?.length;};if(!(await exists())){const {error}=await sb.from('jobs').insert(rows);if(error&&!(await exists()))throw error;}REC.pending=null;closeRecordWizard();await refreshJobs();await render();renderRecordPage();}
+  catch(error){fail('บันทึกไม่สำเร็จ: '+mapDbError(error));}
+  finally{REC.busy=false;if(btn.isConnected){btn.disabled=false;btn.textContent='บันทึกงาน';}}
+}
+recordWizardEvents();
+
 function render(){
   if (loadError){ showViewState('error'); return; }
   if (firstLoad){ showViewState('loading'); return; }
@@ -3587,6 +3694,8 @@ function render(){
     renderTasksAdmin();
   } else if (activeView==='users'){
     renderUsersTable();
+  } else if (activeView==='record'){
+    renderRecordPage();
   }
   if (!document.getElementById('posModal').hidden) renderPositions();
   writeHashState();

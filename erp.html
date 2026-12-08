@@ -116,6 +116,19 @@
     <section class="view active" id="view-dashboard">
       <div class="dash" id="dkRoot"></div>
     </section>
+    <section class="view" id="view-record">
+      <div class="record-toolbar">
+        <div class="filterbar record-filters">
+          <div class="fb-group"><span class="fb-label">วันที่</span><button type="button" class="chip" id="recordToday" aria-pressed="true">วันนี้</button><input class="fb-select fb-date" type="date" id="recordDay"></div>
+          <div class="fb-group"><span class="fb-label">คลัง</span><select class="fb-select" id="recordWh"></select></div>
+          <div class="fb-group"><span class="fb-label">ฝั่ง / แผนก</span><select class="fb-select" id="recordDept"></select></div>
+        </div>
+        <button type="button" class="btn-sm primary" id="recordAddBtn">＋ เพิ่มงาน</button>
+      </div>
+      <div class="card record-card"><div class="record-head"><div><h2>งานที่บันทึกแล้ว</h2><p id="recordCount" class="sub"></p></div></div>
+        <div class="table-wrap"><table class="record-table"><thead><tr><th>เวลา</th><th>คลัง / ฝั่ง</th><th>ชนิดงาน</th><th>จำนวน</th><th>ผู้ทำงาน</th><th>ผู้บันทึก</th></tr></thead><tbody id="recordRows"></tbody></table></div>
+      </div>
+    </section>
     <div id="dkTip" class="dk-tip" role="tooltip" hidden></div>
 
     <!-- ===== VIEW: APPROVAL QUEUE ===== -->
@@ -456,10 +469,13 @@
 <div id="toastHost" role="status" aria-live="polite"></div>
 
 <footer class="build-footer">Skill Matrix &middot; production build</footer>
+<style>
+.record-toolbar{display:flex;gap:12px;align-items:center;margin:0 0 14px}.record-filters{flex:1}.record-card{overflow:hidden}.record-head{padding:16px 18px;border-bottom:1px solid var(--line)}.record-head h2{font-size:18px;margin:0}.record-head .sub{margin:3px 0 0}.record-table{width:100%;border-collapse:collapse}.record-table th,.record-table td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line);font-size:13px}.record-table th{background:var(--surface-2);color:var(--ink-2);white-space:nowrap}.record-overlay{position:fixed;inset:0;background:#11182780;z-index:1000;display:none;align-items:center;justify-content:center;padding:16px}.record-overlay.open{display:flex}.record-dialog{width:min(720px,100%);max-height:min(90vh,820px);overflow:auto;background:var(--surface);border-radius:16px;padding:24px;box-shadow:0 24px 70px #11182755;position:relative}.record-dialog h2{font-size:21px;margin:14px 0 5px}.record-close{position:absolute;right:15px;top:12px;border:0;background:none;font-size:26px;color:var(--ink-2);cursor:pointer}.record-steps{display:flex;gap:7px;flex-wrap:wrap;padding-right:28px}.record-steps span{border-radius:99px;background:var(--surface-2);padding:6px 11px;color:var(--ink-2);font-size:12px}.record-steps span.active{background:#eaf1f8;color:#164d7c;font-weight:700}.record-summary{color:var(--ink-2);font-size:13px;margin:0 0 15px}.record-options{display:grid;gap:8px;max-height:290px;overflow:auto}.record-option{border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);border-radius:10px;padding:12px;text-align:left;font:inherit;cursor:pointer;display:flex;justify-content:space-between;gap:10px}.record-option.selected{border-color:var(--accent);background:var(--accent-wash)}.record-option small{color:var(--ink-2)}.record-create{display:flex;gap:8px;margin-top:14px}.record-create input,.record-field input{height:40px;border:1px solid var(--line-strong);border-radius:9px;padding:0 10px;font:inherit;background:var(--surface);color:var(--ink)}.record-create input{flex:1;min-width:0}.record-field{display:grid;gap:6px;font-size:13px;font-weight:600;margin:12px 0}.record-field input{width:100%}.record-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.record-people{max-height:230px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:6px;margin:8px 0}.record-people label{display:flex;align-items:center;gap:10px;padding:9px;border-bottom:1px solid var(--line);cursor:pointer}.record-people label:last-child{border:0}.record-people small{display:block;color:var(--ink-2);font-weight:400}.record-error{min-height:20px;color:#a4231d;font-size:13px}.record-actions{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-top:16px}.record-actions button:disabled{opacity:.5}@media(max-width:720px){.record-toolbar{align-items:stretch;flex-direction:column}.record-dialog{padding:18px}.record-grid{grid-template-columns:1fr}.record-table{min-width:720px}}
+</style>
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="js/supabase-config.js?v=4"></script>
 <script src="js/anim.js?v=1"></script>
-<script src="js/admin.js?v=108"></script>
+<script src="js/admin.js?v=109"></script>
 </body>
 </html>

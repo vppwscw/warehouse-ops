@@ -17,7 +17,7 @@
 <script src="js/gateway.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="js/sidebar-init.js?v=2"></script>
-<link rel="stylesheet" href="css/admin.css?v=103">
+<link rel="stylesheet" href="css/admin.css?v=104">
 <link rel="stylesheet" href="css/erp-v10.css?v=2">
 </head>
 <body>
@@ -245,7 +245,7 @@
     <!-- ===== VIEW: ACTIVITY LOG (ADMIN only) ===== -->
     <section class="view" id="view-activitylog">
       <div class="users-head"><div class="users-head-tx"><p class="sub">บันทึกกิจกรรมงานในระบบ · แสดงเวลาประเทศไทย (UTC+7)</p></div></div>
-      <div class="activity-gap-note" role="note">ยังไม่รวมการเข้าสู่ระบบ ออกจากระบบ และการเปลี่ยนค่าผู้ดูแล เพราะยังไม่มีช่องทางอ่าน log ของ Supabase Auth ที่ปลอดภัยสำหรับหน้านี้</div>
+      <div class="activity-note" id="activityAuthNotice" role="note">ยังไม่รวมการเปลี่ยนค่าผู้ดูแลระบบ (admin.change)</div>
       <div class="users-filters activity-filters">
         <label class="fb-group activity-action"><span class="fb-label">การกระทำ</span><select class="fb-select" id="activityActionFilter" aria-label="กรองตามการกระทำ">
           <option value="ALL">ทั้งหมด</option><option value="login">เข้าสู่ระบบ</option><option value="logout">ออกจากระบบ</option>
@@ -532,6 +532,6 @@
   .record-create button{min-height:40px}
 }
 </style>
-<script src="js/admin.js?v=118"></script>
+<script src="js/admin.js?v=119"></script>
 </body>
 </html>

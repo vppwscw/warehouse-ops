@@ -158,7 +158,8 @@ let dateRange = 'today', deptFilter = 'ALL', whFilter = 'ALL', searchTerm = '', 
 let dateFrom = null, dateTo = null;   // ISO yyyy-mm-dd, used when dateRange === 'custom'
 const ACTIVITY_PAGE_SIZE = 50;
 let activityAction = 'ALL', activityNameQuery = '', activityRows = [], activityBusy = false;
-let activityError = '', activityHasMore = false, activityCursors = [null], activityRequest = 0, activitySearchTimer = null;
+let activityError = '', activityAuthNotice = '', activityHasMore = false, activityCursors = [{jobs:null,auth:null}], activityRequest = 0, activitySearchTimer = null;
+let activityNextCursor = {jobs:null,auth:null};
 
 // ---------- URL hash deep-link (2026-09-17) ----------
 // view + คลัง + ฝั่ง + ช่วงวัน ผูกกับ #hash ไว้ — refresh/แชร์ลิงก์แล้วไม่เสีย
@@ -728,7 +729,7 @@ document.addEventListener('click', e=>{
   if (e.target.closest('#mobProfileBtn')){ openProfileModal(); return; }
 
   if (e.target.closest('#activityPrev')){ if(!activityBusy&&activityCursors.length>1){activityCursors.pop();loadActivityLogPage();} return; }
-  if (e.target.closest('#activityNext')){ if(!activityBusy&&activityHasMore&&activityRows.length){const last=activityRows[activityRows.length-1];activityCursors.push({created_at:last.created_at,id:last.id});loadActivityLogPage();} return; }
+  if (e.target.closest('#activityNext')){ if(!activityBusy&&activityHasMore&&activityRows.length){activityCursors.push(activityNextCursor);loadActivityLogPage();} return; }
   if (e.target.closest('#activityRefresh')){ reloadActivityLogPage(); return; }
 
   const appSwitchBtn = e.target.closest('[data-app-switch]');
@@ -3729,7 +3730,7 @@ const ACTIVITY_ACTION_LABELS = {
   'admin.change':'เปลี่ยนการตั้งค่าแอดมิน'
 };
 function resetActivityLogPages(){
-  activityCursors=[null]; activityRows=[]; activityHasMore=false; activityError='';
+  activityCursors=[{jobs:null,auth:null}]; activityRows=[]; activityHasMore=false; activityError=''; activityAuthNotice='';
 }
 function reloadActivityLogPage(){
   if(!isUserAdminFull()||activeView!=='activitylog')return;
@@ -3752,34 +3753,78 @@ function activityDateBounds(){
 async function loadActivityLogPage(){
   if(!isUserAdminFull())return;
   const request=++activityRequest, cursor=activityCursors[activityCursors.length-1];
-  activityBusy=true; activityError=''; renderActivityLogPage();
+  activityBusy=true; activityError=''; activityAuthNotice=''; renderActivityLogPage();
   try{
     let userIds=null;
     if(activityNameQuery){
       userIds=users.filter(u=>String(u.full_name||'').toLocaleLowerCase('th').includes(activityNameQuery)).map(u=>u.id).filter(Boolean);
-      if(!userIds.length){activityRows=[];activityHasMore=false;activityBusy=false;renderActivityLogPage();return;}
     }
-    let q=sb.from('activity_log')
-      .select('id,user_id,action,target_table,target_id,warehouse,department,ip_address,user_agent,details,created_at')
-      .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(ACTIVITY_PAGE_SIZE+1);
     const bounds=activityDateBounds();
+    const from=bounds?new Date(`${bounds[0]}T00:00:00+07:00`).toISOString():new Date(Date.now()-180*86400000).toISOString();
+    const to=bounds?new Date(`${nextActivityDate(bounds[1])}T00:00:00+07:00`).toISOString():new Date().toISOString();
+    const jobRows=[];
+    if(activityAction==='ALL'||activityAction.startsWith('job.')||activityAction==='admin.change'){
+      let q=sb.from('activity_log')
+        .select('id,user_id,action,target_table,target_id,warehouse,department,ip_address,user_agent,details,created_at')
+        .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(ACTIVITY_PAGE_SIZE+1);
     if(bounds){
-      q=q.gte('created_at',new Date(`${bounds[0]}T00:00:00+07:00`).toISOString())
-        .lt('created_at',new Date(`${nextActivityDate(bounds[1])}T00:00:00+07:00`).toISOString());
+        q=q.gte('created_at',from).lt('created_at',to);
     }
     if(whFilter!=='ALL')q=q.eq('warehouse',whFilter);
-    if(activityAction!=='ALL')q=q.eq('action',activityAction);
-    if(userIds)q=q.in('user_id',userIds);
-    if(cursor){
-      const stamp=String(cursor.created_at||'').replace(/[(),]/g,'');
-      q=q.or(`created_at.lt.${stamp},and(created_at.eq.${stamp},id.lt.${Number(cursor.id)})`);
+      if(activityAction!=='ALL')q=q.eq('action',activityAction);
+      if(userIds)q=userIds.length?q.in('user_id',userIds):q.eq('user_id','00000000-0000-0000-0000-000000000000');
+      if(cursor.jobs){
+        const stamp=String(cursor.jobs.created_at||'').replace(/[(),]/g,'');
+        q=q.or(`created_at.lt.${stamp},and(created_at.eq.${stamp},id.lt.${String(cursor.jobs.id)})`);
+      }
+      const {data,error}=await q;
+      if(error)throw error;
+      jobRows.push(...(data||[]).map(row=>({...row,_source:'jobs'})));
     }
-    const {data,error}=await q;
-    if(error)throw error;
     if(request!==activityRequest)return;
-    const rows=data||[];
-    activityHasMore=rows.length>ACTIVITY_PAGE_SIZE;
-    activityRows=rows.slice(0,ACTIVITY_PAGE_SIZE);
+    let authRows=[],authMore=false;
+    if((activityAction==='ALL'||activityAction==='login'||activityAction==='logout')&&whFilter==='ALL'){
+      try{
+        let matched=[];
+        const matchedUsers=users.filter(u=>!activityNameQuery||String(u.full_name||'').toLocaleLowerCase('th').includes(activityNameQuery));
+        const matchedIds=new Set(matchedUsers.map(u=>String(u.id)));
+        const matchedEmails=new Set(matchedUsers.map(u=>String(u.email||'').toLocaleLowerCase('en')));
+        let scanCursor=cursor.auth;
+        while(matched.length<=ACTIVITY_PAGE_SIZE){
+          const {data,error}=await sb.rpc('admin_auth_activity',{
+            p_from:from,p_to:to,p_before_created_at:scanCursor?.created_at||null,p_before_id:scanCursor?.id||null,p_limit:100
+          });
+          if(error)throw error;
+          const batch=data||[];
+          for(const row of batch){
+            const action=row.action==='login'?'login':row.action==='logout'?'logout':null;
+            if(!action||(activityAction!=='ALL'&&activityAction!==action))continue;
+            const user=users.find(u=>String(u.id)===String(row.user_id));
+            if(activityNameQuery&&!matchedIds.has(String(row.user_id))&&!matchedEmails.has(String(row.email||'').toLocaleLowerCase('en'))&&!String(user?.full_name||'').toLocaleLowerCase('th').includes(activityNameQuery))continue;
+            matched.push({...row,id:row.event_id,action,target_table:null,target_id:null,warehouse:null,department:null,user_agent:null,details:{email:row.email},_source:'auth'});
+          }
+          if(!batch.length||batch.length<100){authMore=false;break;}
+          const last=batch[batch.length-1];scanCursor={created_at:last.created_at,id:last.event_id};authMore=true;
+          if(matched.length>ACTIVITY_PAGE_SIZE)break;
+        }
+        authRows=matched;
+      }catch(e){
+        if(request!==activityRequest)return;
+        activityAuthNotice='โหลดประวัติเข้า/ออกจากระบบไม่สำเร็จ แสดงเฉพาะรายการงาน; ยังไม่รวม admin.change';
+        authRows=[];authMore=false;
+      }
+    }
+    const merged=[...jobRows,...authRows].sort((a,b)=>{
+      const time=String(b.created_at).localeCompare(String(a.created_at));
+      return time||String(b.id).localeCompare(String(a.id));
+    });
+    activityHasMore=merged.length>ACTIVITY_PAGE_SIZE||authMore||jobRows.length>ACTIVITY_PAGE_SIZE;
+    activityRows=merged.slice(0,ACTIVITY_PAGE_SIZE);
+    activityNextCursor={jobs:cursor.jobs,auth:cursor.auth};
+    for(const row of activityRows){
+      if(row._source==='jobs')activityNextCursor.jobs={created_at:row.created_at,id:row.id};
+      else activityNextCursor.auth={created_at:row.created_at,id:row.event_id||row.id};
+    }
   }catch(e){
     if(request!==activityRequest)return;
     activityError=(e&&e.message)||'โหลดประวัติการใช้งานไม่สำเร็จ';
@@ -3812,16 +3857,18 @@ function renderActivityLogPage(){
   const body=document.getElementById('activityLogRows'),status=document.getElementById('activityLogStatus');
   const prev=document.getElementById('activityPrev'),next=document.getElementById('activityNext');
   if(!body)return;
-  if(activityBusy)body.innerHTML='<tr><td colspan="9" class="empty">กำลังโหลดประวัติ…</td></tr>';
-  else if(activityError)body.innerHTML=`<tr><td colspan="9" class="empty">${esc(activityError)}</td></tr>`;
-  else if(!activityRows.length)body.innerHTML='<tr><td colspan="9" class="empty">ไม่พบประวัติในตัวกรองนี้</td></tr>';
+  if(activityBusy)body.innerHTML='<tr><td colspan="8" class="empty">กำลังโหลดประวัติ…</td></tr>';
+  else if(activityError)body.innerHTML=`<tr><td colspan="8" class="empty">${esc(activityError)}</td></tr>`;
+  else if(!activityRows.length)body.innerHTML='<tr><td colspan="8" class="empty">ไม่พบประวัติในตัวกรองนี้</td></tr>';
   else body.innerHTML=activityRows.map(row=>{
     const user=users.find(u=>String(u.id)===String(row.user_id));
-    const actor=row.details?.actor==='system'?'ระบบ':user?.full_name||'ไม่พบชื่อผู้ใช้';
-    const target=row.target_id?`${row.target_table||'เป้าหมาย'} #${row.target_id}`:row.target_table||'–';
+    const actor=row.details?.actor==='system'?'ระบบ':user?.full_name||row.details?.email||'ไม่พบชื่อผู้ใช้';
+    const target=row._source==='auth'?'–':row.target_id?`${row.target_table||'เป้าหมาย'} #${row.target_id}`:row.target_table||'–';
     const scope=[row.warehouse,row.department?deptName(row.department,row.warehouse):''].filter(Boolean).join(' · ')||'–';
-    return `<tr><td class="activity-time">${esc(formatActivityTime(row.created_at))}</td><td>${esc(actor)}</td><td>${esc(ACTIVITY_ACTION_LABELS[row.action]||row.action||'–')}</td><td>${esc(target)}</td><td>${esc(scope)}</td><td>${esc(row.ip_address||'–')}</td><td>${esc(shortActivityDevice(row.user_agent))}</td><td class="activity-details">${esc(activityDetailText(row))}</td></tr>`;
+    return `<tr><td class="activity-time">${esc(formatActivityTime(row.created_at))}</td><td>${esc(actor)}</td><td>${esc(ACTIVITY_ACTION_LABELS[row.action]||row.action||'–')}</td><td>${esc(target)}</td><td>${esc(scope)}</td><td>${esc(row.ip_address||'–')}</td><td>${esc(row._source==='auth'?'–':shortActivityDevice(row.user_agent))}</td><td class="activity-details">${esc(row._source==='auth'?'–':activityDetailText(row))}</td></tr>`;
   }).join('');
+  const note=document.getElementById('activityAuthNotice');
+  if(note){note.textContent=activityAuthNotice||'ยังไม่รวมการเปลี่ยนค่าผู้ดูแลระบบ (admin.change)';note.hidden=false;}
   const page=activityCursors.length;
   if(status)status.textContent=activityBusy?'กำลังค้นหา…':`หน้า ${page} · ${activityRows.length} รายการ${activityHasMore?' · ยังมีรายการถัดไป':''}`;
   if(prev)prev.disabled=activityBusy||activityCursors.length<=1;

@@ -817,6 +817,8 @@ function renderStep3(){
   const dEl = document.getElementById('d-date');
   dEl.min = minDateISO(); dEl.max = todayISO();
   dEl.value = dEl.value || todayISO();
+  const startEl = document.getElementById('d-start'); if (startEl && !startEl.value) startEl.value = '08:00';
+  const endEl = document.getElementById('d-end'); if (endEl && !endEl.value) endEl.value = '09:00';
   if (!busyKeys.has('job')) document.getElementById('openSubmitBtn').textContent = 'บันทึกงาน';
   if (task && doneFieldsBuiltForTask !== oTaskVal) renderDoneFields();
 }

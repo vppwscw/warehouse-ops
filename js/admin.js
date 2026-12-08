@@ -193,6 +193,12 @@ const seesAllWh = () => !!profile && isAdminP(profile);
 
 // ---------- date helpers (Asia/Bangkok) ----------
 function nowBkk(){ return new Date(new Date().toLocaleString('en-US', {timeZone:'Asia/Bangkok'})); }
+function formatTimeBkk(value){
+  const match=String(value||'').match(/^(\d{1,2}):(\d{2})$/);
+  if(!match)return value||'–';
+  const date=new Date(`1970-01-01T${match[1].padStart(2,'0')}:${match[2]}:00+07:00`);
+  return date.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Bangkok'});
+}
 function todayISO(){ return nowBkk().toLocaleDateString('sv-SE'); }
 function daysAgoISO(n){ return new Date(nowBkk().getTime() - n*86400000).toLocaleDateString('sv-SE'); }
 
@@ -1469,7 +1475,7 @@ function jobRowHTML(j){
     <td>${deptBadge(j.department, j.warehouse)}</td>
     <td class="td-task">${esc(task?task.label:j.task_id)}</td>
     <td>${esc((j.crew||[]).join(', '))}</td>
-    <td class="mono">${esc(d.start||'–')}–${esc(d.end||'–')}</td>
+    <td class="mono">${esc(formatTimeBkk(d.start))}–${esc(formatTimeBkk(d.end))}</td>
     <td class="mono">${d.mins == null ? '–' : num(d.mins)}</td>
     <td class="mono">${esc(formatResult(d,task))}</td>
     <td><span class="status-badge ${esc(status)}">${STATUS_LABEL[status]||esc(status)}</span></td>
@@ -1712,7 +1718,7 @@ function renderQueue(){
           <span class="pill ${r.cls}">${esc(r.txt)}</span>
         </div>
         <div class="q-task">${esc(task ? task.label : j.task_id)}</div>
-        <div class="q-metaline mono">${esc(d.date||'')} · ${esc(d.start||'–')}–${esc(d.end||'–')} · ${d.mins == null ? '–' : num(d.mins)} นาที · ${esc(formatResult(d, task))}</div>
+        <div class="q-metaline mono">${esc(d.date||'')} · ${esc(formatTimeBkk(d.start))}–${esc(formatTimeBkk(d.end))} · ${d.mins == null ? '–' : num(d.mins)} นาที · ${esc(formatResult(d, task))}</div>
         <div class="q-crew">${esc((j.crew||[]).join(', ')) || '–'}</div>
       </div>
       ${ro ? '' : `<div class="q-actions">
@@ -2936,7 +2942,7 @@ function renderEmpTable(){
           return `<tr class="${show?'et-first':''}">
             <td>${show ? esc(fmtThaiDate(d.date)) : ''}</td>
             <td class="et-task">${esc(t ? t.label : j.task_id)}</td>
-            <td class="mono">${esc(d.start||'–')}–${esc(d.end||'–')}</td>
+            <td class="mono">${esc(formatTimeBkk(d.start))}–${esc(formatTimeBkk(d.end))}</td>
             <td class="mono">${esc(empJobShare(t, d, empCrew(j)))}</td>
             <td class="mono">${d.mins==null ? '–' : num(d.mins)}</td>
           </tr>`;
@@ -3613,7 +3619,7 @@ function renderRecordPage(){
     ? 'ยังไม่มีงานในวันที่เลือก'
     : 'ยังไม่ได้รับสิทธิ์คลัง/แผนก (staff_scope) — ติดต่อแอดมินเพื่อกำหนดสิทธิ์ก่อนบันทึกงาน';
   const body=document.getElementById('recordRows');
-  body.innerHTML=rows.map(j=>{const t=taskById(j.task_id),d=j.details||{};return `<tr><td>${esc(d.start||'–')}–${esc(d.end||'–')}</td><td>${esc(WH_PLAIN[j.warehouse]||j.warehouse)} · ${esc(deptName(j.department,j.warehouse))}</td><td>${esc(t?t.label:j.task_id)}</td><td>${esc(d.qty??'–')} ${esc(d.unitLabel||(t&&t.unitLabel)||'')}</td><td>${esc((j.crew||[]).join(', ')||'–')}</td><td>${esc(j.employee_name||'–')}</td></tr>`;}).join('')||`<tr><td colspan="6" class="empty">${emptyMsg}</td></tr>`;
+  body.innerHTML=rows.map(j=>{const t=taskById(j.task_id),d=j.details||{};return `<tr><td>${esc(formatTimeBkk(d.start))}–${esc(formatTimeBkk(d.end))}</td><td>${esc(WH_PLAIN[j.warehouse]||j.warehouse)} · ${esc(deptName(j.department,j.warehouse))}</td><td>${esc(t?t.label:j.task_id)}</td><td>${esc(d.qty??'–')} ${esc(d.unitLabel||(t&&t.unitLabel)||'')}</td><td>${esc((j.crew||[]).join(', ')||'–')}</td><td>${esc(j.employee_name||'–')}</td></tr>`;}).join('')||`<tr><td colspan="6" class="empty">${emptyMsg}</td></tr>`;
   document.getElementById('recordCount').textContent=`${rows.length} รายการ · ${fmtThaiDate(REC.date)||REC.date}`;
 }
 function recModal(){return document.getElementById('recordWizard');}
@@ -3647,7 +3653,7 @@ function showRecordWizard(step){
   if(step===1) content=`<h2>เลือกกลุ่มงาน</h2><p class="record-summary">คลัง ${esc(WH_PLAIN[REC.wh]||REC.wh)} · ${esc(deptName(REC.dept,REC.wh))}</p><div class="record-options">${groups.map(g=>`<button type="button" data-rec-group="${esc(g)}" class="record-option ${REC.group===g?'selected':''}">${esc(g)}</button>`).join('')||'<p>ยังไม่มีกลุ่มงาน</p>'}</div><form id="recGroupForm" class="record-create"><input name="name" maxlength="80" placeholder="ชื่อกลุ่มงานใหม่" required><button class="btn-sm" type="submit">＋ สร้างกลุ่มงานใหม่</button></form><p id="recCreateError" class="record-error" role="alert"></p>`;
   if(step===2) content=`<h2>เลือกชนิดงาน</h2><p class="record-summary">${esc(selectedGroup)}</p><div class="record-options">${REC.tasks.filter(t=>(String(t.task_group||'').trim()||'ทั่วไป')===REC.group).map(t=>`<button type="button" data-rec-task="${esc(t.id)}" class="record-option ${REC.task&&REC.task.id===t.id?'selected':''}"><b>${esc(t.name)}</b><small>${esc(t.unit_label||'จำนวน')}${t.fixed_qty?` · ล็อก ${esc(t.fixed_qty)}`:''}</small></button>`).join('')||'<p>ยังไม่มีชนิดงานในกลุ่มนี้</p>'}</div><form id="recTaskForm" class="record-create"><input name="name" maxlength="100" placeholder="ชื่อชนิดงานใหม่" required><input name="unit" maxlength="30" placeholder="หน่วยนับ เช่น ชิ้น / คัน" required><button class="btn-sm" type="submit">＋ สร้างชนิดงาน</button></form><p id="recCreateError" class="record-error" role="alert"></p>`;
   if(step===3) content=`<h2>หน่วยนับ</h2><p class="record-summary">${esc(REC.task?.name||'')} · ${esc(REC.group)}</p><label class="record-field">หน่วย QTY<input id="recUnit" list="recUnits" maxlength="30" value="${esc(REC.unit)}"><datalist id="recUnits"><option value="คัน"><option value="ชิ้น"><option value="กล่อง"><option value="ตู้"><option value="จำนวน"></datalist></label><p class="sub">หน่วยเริ่มต้นจากชนิดงาน แก้ได้สำหรับงานนี้</p>`;
-  if(step===4){const failed=REC.eligible!=='ok',q=document.getElementById('recPeopleSearch')?.value.trim().toLowerCase()||'';content=`<h2>รายละเอียดงาน</h2><p class="record-summary">${esc(REC.group)} · ${esc(REC.task?.name||'')} · ${esc(REC.unit)}</p><div class="record-grid"><label class="record-field">จำนวน<input id="recQty" type="number" min="0" step="any" value="${esc(REC.task?.fixed_qty||'')}" ${REC.task?.fixed_qty?'readonly':''} required></label><label class="record-field">วันที่<input id="recDate" type="date" min="${daysAgoISO(3)}" max="${todayISO()}" value="${esc(REC.date)}"></label><label class="record-field">เวลาเริ่ม<input id="recStart" type="time" value="08:00"></label><label class="record-field">เวลาจบ<input id="recEnd" type="time" value="09:00"></label></div><label class="record-field">ค้นหาพนักงาน<input id="recPeopleSearch" type="search" placeholder="พิมพ์ชื่อ"></label><div class="record-people">${failed?`<p class="record-error">${esc(REC.eligible==='loading'?'กำลังตรวจสอบสิทธิ์และรายชื่อผู้ทำงาน…':REC.eligible)}</p>`:REC.people.filter(p=>!q||String(p.name).toLowerCase().includes(q)).map(p=>`<label><input type="checkbox" data-rec-person="${esc(p.id)}" ${REC.crew.has(String(p.id))?'checked':''}><span>${esc(p.name)} <small>${esc(WH_PLAIN[p.warehouse]||p.warehouse||'')} · ${esc(deptName(p.department,p.warehouse))}</small></span></label>`).join('')||'<p>ไม่พบรายชื่อพนักงานที่มีสิทธิ์</p>'}</div><p id="recError" class="record-error" role="alert"></p>`;}
+  if(step===4){const failed=REC.eligible!=='ok',q=document.getElementById('recPeopleSearch')?.value.trim().toLowerCase()||'';content=`<h2>รายละเอียดงาน</h2><p class="record-summary">${esc(REC.group)} · ${esc(REC.task?.name||'')} · ${esc(REC.unit)}</p><div class="record-grid"><label class="record-field">จำนวน<input id="recQty" type="number" min="0" step="any" value="${esc(REC.task?.fixed_qty||'')}" ${REC.task?.fixed_qty?'readonly':''} required></label><label class="record-field">วันที่<input id="recDate" type="date" min="${daysAgoISO(3)}" max="${todayISO()}" value="${esc(REC.date)}"></label><label class="record-field">เวลาเริ่ม<input id="recStart" type="text" inputmode="numeric" autocomplete="off" maxlength="5" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" placeholder="HH:MM" value="${esc(REC.form.start||'08:00')}"></label><label class="record-field">เวลาจบ<input id="recEnd" type="text" inputmode="numeric" autocomplete="off" maxlength="5" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" placeholder="HH:MM" value="${esc(REC.form.end||'09:00')}"></label></div><label class="record-field">ค้นหาพนักงาน<input id="recPeopleSearch" type="search" placeholder="พิมพ์ชื่อ"></label><div class="record-people">${failed?`<p class="record-error">${esc(REC.eligible==='loading'?'กำลังตรวจสอบสิทธิ์และรายชื่อผู้ทำงาน…':REC.eligible)}</p>`:REC.people.filter(p=>!q||String(p.name).toLowerCase().includes(q)).map(p=>`<label><input type="checkbox" data-rec-person="${esc(p.id)}" ${REC.crew.has(String(p.id))?'checked':''}><span>${esc(p.name)} <small>${esc(WH_PLAIN[p.warehouse]||p.warehouse||'')} · ${esc(deptName(p.department,p.warehouse))}</small></span></label>`).join('')||'<p>ไม่พบรายชื่อพนักงานที่มีสิทธิ์</p>'}</div><p id="recError" class="record-error" role="alert"></p>`;}
   m.innerHTML=`<div class="record-dialog" role="dialog" aria-modal="true" aria-labelledby="recTitle"><button type="button" class="record-close" data-rec-close aria-label="ปิด">×</button><div class="record-steps">${['กลุ่มงาน','ชนิดงาน','หน่วย','รายละเอียด'].map((x,i)=>`<span class="${step===i+1?'active':''}">${i+1} ${x}</span>`).join('')}</div><div id="recTitle" class="sr">บันทึกงาน</div>${content}<div class="record-actions"><button type="button" class="btn-sm" data-rec-back ${step===1?'disabled':''}>ย้อนกลับ</button><button type="button" class="btn-sm primary" data-rec-next>${step===4?'บันทึกงาน':'ถัดไป'}</button></div></div>`;
   if(step===4){['recQty','recDate','recStart','recEnd'].forEach((id,i)=>{const input=document.getElementById(id),key=['qty','date','start','end'][i];if(input&&REC.form[key]!==undefined&&REC.form[key]!== '')input.value=REC.form[key];});const search=document.getElementById('recPeopleSearch');if(search)search.value=REC.form.search||'';renderRecordCrewChoices();}
   m.classList.add('open');
@@ -3706,7 +3712,7 @@ async function saveRecordWizard(btn){
   if(REC.busy)return; if(!REC.wh||!REC.dept){fail('ยังไม่ได้รับสิทธิ์คลัง/แผนก — ติดต่อแอดมิน');return;} if(REC.eligible!=='ok'){fail('ยังตรวจสอบสิทธิ์รายชื่อไม่ได้ กรุณาปิดแล้วเปิดใหม่');return;}
   if(!REC.crew.size){fail('เลือกผู้ทำงานอย่างน้อย 1 คน');return;}
   const date=document.getElementById('recDate').value,start=document.getElementById('recStart').value,end=document.getElementById('recEnd').value,qty=Number(document.getElementById('recQty').value);
-  if(date>todayISO()||date<daysAgoISO(3)){fail('เลือกวันที่ย้อนหลังได้ไม่เกิน 3 วัน');return;} if(!start||!end||end<=start){fail('เวลาจบต้องหลังเวลาเริ่ม');return;}if(!Number.isFinite(qty)||qty<0||document.getElementById('recQty').value===''){fail('กรอกจำนวนตั้งแต่ 0 ขึ้นไป');return;}
+  if(date>todayISO()||date<daysAgoISO(3)){fail('เลือกวันที่ย้อนหลังได้ไม่เกิน 3 วัน');return;} if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(end)){fail('กรอกเวลาแบบ 24 ชั่วโมง HH:MM เช่น 08:00');return;} if(end<=start){fail('เวลาจบต้องหลังเวลาเริ่ม');return;}if(!Number.isFinite(qty)||qty<0||document.getElementById('recQty').value===''){fail('กรอกจำนวนตั้งแต่ 0 ขึ้นไป');return;}
   const ids=new Set(REC.eligible==='ok'?REC.people.map(p=>String(p.id)):[]),members=[...REC.crew].filter(id=>ids.has(id)).map(id=>REC.people.find(p=>String(p.id)===id));if(members.length!==REC.crew.size){fail('รายชื่อผู้ทำงานเปลี่ยน กรุณาเลือกใหม่');return;}
   const [hh,mm]=end.split(':').map(Number),[sh,sm]=start.split(':').map(Number),mins=(hh*60+mm)-(sh*60+sm),details={date,start,end,mins,qty,unitLabel:REC.unit,crew:members.map(p=>p.name)};
   const key=JSON.stringify([REC.wh,REC.dept,REC.task.id,[...REC.crew].sort(),details]);

@@ -1219,7 +1219,7 @@ async function saveJob(){
   if (!date){ hint.textContent='เลือกวันที่ก่อน'; return; }
   if (date > todayISO()){ hint.textContent='วันที่เป็นอนาคตไม่ได้'; return; }
   if (date < minDateISO()){ hint.textContent='บันทึกย้อนหลังได้ไม่เกิน 3 วัน'; return; }
-  if (!start || !end){ hint.textContent='ใส่เวลาเริ่มและเวลาจบก่อน'; return; }
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end)){ hint.textContent='กรอกเวลาแบบ 24 ชั่วโมง HH:MM เช่น 08:00'; return; }
   if (end <= start){ hint.textContent='เวลาจบต้องหลังเวลาเริ่ม'; return; }
   const mins = minutesBetween(start, end);
   const unitVal = Number(document.getElementById('d-unit').value)||0;

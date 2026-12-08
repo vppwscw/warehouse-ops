@@ -1,0 +1,24 @@
+-- Return only employee IDs that the mobile crew picker may offer.
+-- Eligibility follows lvOf(): profiles.position_id -> positions.lv.
+-- This function deliberately does not widen profiles SELECT access.
+create or replace function public.crew_eligible_employee_ids()
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = pg_catalog
+as $$
+  select e.id
+    from public.employees as e
+    join public.profiles as p on p.id = e.profile_id
+    join public.positions as pos on pos.id = p.position_id
+   where auth.uid() is not null
+     and e.active
+     and p.active
+     and p.role is distinct from 'ADMIN'
+     and pos.lv between 1 and 3;
+$$;
+
+revoke all on function public.crew_eligible_employee_ids() from public;
+revoke all on function public.crew_eligible_employee_ids() from anon;
+grant execute on function public.crew_eligible_employee_ids() to authenticated;

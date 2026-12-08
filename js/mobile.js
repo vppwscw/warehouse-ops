@@ -197,6 +197,8 @@ function minutesBetween(start,end){
 }
 
 let roster = [];   // employees rows for the visible department(s)
+let crewEligibleIds = null;   // Set of employee ID strings allowed as crew (from crew_eligible_employee_ids RPC)
+let crewEligibleError = null; // non-null when eligibility RPC fails; fail closed and show error
 let jobs = [];      // grouped job entries for the visible department(s)
 let myScope = [];   // staff_scope rows {warehouse, department} for the current user
 let profile = null; // {id, full_name, department, role}
@@ -370,6 +372,7 @@ async function logout(){
   const erpBtn = document.getElementById('erpBtn');
   if (erpBtn) erpBtn.hidden = true;
   jobs = []; roster = [];
+  crewEligibleIds = null; crewEligibleError = null;
   dropRealtime();
   showSyncFail(false);
   goLogin();
@@ -744,15 +747,14 @@ function renderStep2(){
 }
 
 // LV4+ and ADMIN must not be selectable as crew when recording jobs.
+// Eligibility comes from crew_eligible_employee_ids() RPC (fail closed if unavailable).
 function isCrewEligible(r){
   if (!r) return false;
   if (profile && r.profile_id && profile.id && String(r.profile_id) === String(profile.id)){
     if (isAdmin() || myLv() >= 4) return false;
   }
-  const p = r.profiles ? (Array.isArray(r.profiles) ? r.profiles[0] : r.profiles) : r;
-  if (p && p.role === 'ADMIN') return false;
-  if (lvOf(p) >= 4) return false;
-  return true;
+  if (!crewEligibleIds) return false;
+  return crewEligibleIds.has(String(r.id));
 }
 
 // ================= STEP 3 =================
@@ -763,6 +765,10 @@ function syncCrewNext(){
 }
 function openRecordModal(){
   const h = document.getElementById('crewHint');
+  if (crewEligibleError || crewEligibleIds === null){
+    h.textContent = 'ไม่สามารถโหลดรายชื่อผู้ทำงานได้ กรุณากดลองใหม่';
+    return;
+  }
   if (crew.length===0){ h.textContent = 'แตะเลือกคนอย่างน้อย 1 คนก่อน'; return; }
   const names = crew.map(id => (roster.find(r=>String(r.id)===String(id))||{}).name).filter(Boolean);
   document.getElementById('recordCrewText').textContent = `${names.length} คน: ${names.join(', ')}`;
@@ -783,6 +789,11 @@ function renderCrewList(){
     const n = crew.filter(id=>{ const r = roster.find(x=>String(x.id)===String(id)); return r && (r.warehouse||oWhVal)===w; }).length;
     return `<button type="button" class="wh-btn ${tab===w?'on':''}" data-crew-wh="${w}" aria-pressed="${tab===w}">${esc(WH_PLAIN[w])}${w===oWhVal?'':' (มาช่วย)'}${n?` · ${n}`:''}</button>`;
   }).join('');
+  if (crewEligibleError || crewEligibleIds === null){
+    box.innerHTML = `<div class="empty-roster-inline"><b>ไม่สามารถโหลดรายชื่อผู้ทำงานได้</b>${esc(crewEligibleError || 'กรุณารีเฟรชแล้วลองใหม่')}<button type="button" class="job-add" data-retry-crew>ลองใหม่</button></div>`;
+    flushScreenMotion('screen-step3');
+    return;
+  }
   const q = crewQuery.trim().toLowerCase();
   const byName = (a,b)=>String(a.name).localeCompare(String(b.name),'th');
   const inTab = r => (r.warehouse||oWhVal) === tab;
@@ -1194,6 +1205,7 @@ function recordJob(){
 async function saveJob(){
   const hint = document.getElementById('openHint');
   if (!oWhVal || !oDeptVal){ hint.textContent='เลือกคลังและฝั่งก่อน'; return; }
+  if (crewEligibleError || crewEligibleIds === null){ hint.textContent='ไม่สามารถตรวจสอบรายชื่อผู้ทำงานได้ กรุณารีเฟรชแล้วลองใหม่'; return; }
   if (crew.length===0){ hint.textContent='แตะเลือกคนอย่างน้อย 1 คนก่อน'; return; }
   const task = taskById(oTaskVal);
   if (!task){ hint.textContent='เลือกชนิดงานก่อน'; return; }
@@ -1284,6 +1296,12 @@ document.addEventListener('click', async (e)=>{
     renderStep3(); renderScreens(); return;
   }
 
+  const retryCrew = e.target.closest('[data-retry-crew]');
+  if (retryCrew){
+    retryCrew.disabled = true;
+    refreshRoster().then(()=>renderCrewList());
+    return;
+  }
   const crewWh = e.target.closest('[data-crew-wh]');
   if (crewWh){ crewWhTab = crewWh.dataset.crewWh; renderCrewList(); return; }
   const pickEmp = e.target.closest('[data-pick-emp]');
@@ -1620,7 +1638,7 @@ function renderHistory(){
   if (ro && filtered.length){
     const mins = filtered.reduce((s,j)=>s + (Number(j.details && j.details.mins)||0), 0);
     sum.innerHTML = `<div class="stat-card"><div class="n num">${filtered.length}</div><div class="l">จำนวนงาน</div></div>
-      <div class="stat-card"><div class="n num">${(mins/60).toFixed(1)}</div><div class="l">ชั่วโมงรวม</div></div>`;
+      <div class="stat-card"><div class="n num">${(mins/60).toFixed(1)}</div><div class="l">ชั่วโมงงานรวม</div></div>`;
     sum.style.display = '';
   } else { sum.innerHTML = ''; sum.style.display = 'none'; }
   if (filtered.length===0){ list.innerHTML=''; empty.hidden=false; flushScreenMotion('screen-history'); return; }
@@ -1670,14 +1688,27 @@ function render(){
 // ================= DATA REFRESH =================
 async function refreshRoster(){
   try{
-    let { data, error } = await sb.from('employees').select('*, profiles(role, position_id)').eq('active', true).order('name');
-    if (error){
-      ({ data, error } = await sb.from('employees').select('*').eq('active', true).order('name'));
+    const [empRes, rpcRes] = await Promise.all([
+      sb.from('employees').select('*').eq('active', true).order('name'),
+      sb.rpc('crew_eligible_employee_ids')
+    ]);
+    if (empRes.error) throw empRes.error;
+    roster = empRes.data || [];
+    if (rpcRes.error || !Array.isArray(rpcRes.data)){
+      crewEligibleIds = null;
+      crewEligibleError = (rpcRes.error && rpcRes.error.message) || 'ไม่พบฟังก์ชันตรวจสอบสิทธิ์ผู้ทำงาน';
+      crew = [];
+      return false;
     }
-    if (error) throw error;
-    roster = data || [];
+    crewEligibleIds = new Set(rpcRes.data.map(String));
+    crewEligibleError = null;
+    crew = crew.filter(id => crewEligibleIds.has(String(id)));
     return true;
-  }catch(e){ return false; /* leave roster as-is, RLS/network error */ }
+  }catch(e){
+    crewEligibleIds = null;
+    crewEligibleError = (e && e.message) || 'โหลดรายชื่อผู้ทำงานไม่สำเร็จ';
+    return false; /* leave roster as-is, RLS/network error */
+  }
 }
 // shown while the job list may be stale; tap to retry
 function showSyncFail(on){

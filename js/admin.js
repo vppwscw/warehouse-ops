@@ -188,8 +188,8 @@ const isReadOnly = () => !profile || profile.role !== 'ADMIN';
 // Only ADMIN opens the "ผู้ใช้งานระบบ" view (user 2026-11-24); others get their own profile.
 const canManageUsers = () => !!profile && isAdminP(profile);
 const isUserAdminFull = () => !!profile && profile.role === 'ADMIN';
-// ADMIN and LV5 see both warehouses; LV4 sees own warehouse + extra scope
-const seesAllWh = () => !!profile && (isAdminP(profile) || lvOf(profile) >= 5);
+// Only ADMIN sees both warehouses unconditionally; LV4-5 follow staff_scope, LV1-3 follow home warehouse
+const seesAllWh = () => !!profile && isAdminP(profile);
 
 // ---------- date helpers (Asia/Bangkok) ----------
 function nowBkk(){ return new Date(new Date().toLocaleString('en-US', {timeZone:'Asia/Bangkok'})); }
@@ -565,13 +565,15 @@ function syncFilterbar(){
   }
 }
 
-// ADMIN + LV5 see every warehouse; others see home warehouse + extra (staff_scope) warehouses
+// ADMIN sees every warehouse; LV4-5 see only staff_scope warehouses; LV1-3 see home warehouse only
 function myWhList(){
   if (seesAllWh()) return WH_KEYS.slice();
-  const uid = currentUser && currentUser.id;
-  const set = new Set(scopes.filter(s=>s.profile_id===uid).map(s=>s.warehouse));
-  if (profile && profile.warehouse) set.add(profile.warehouse);
-  return [...set].sort();
+  const lv = lvOf(profile);
+  if (lv >= 4){
+    const uid = currentUser && currentUser.id;
+    return [...new Set(scopes.filter(s=>s.profile_id===uid).map(s=>s.warehouse))].sort();
+  }
+  return (profile && profile.warehouse) ? [profile.warehouse] : [];
 }
 function buildDeptChips(){
   const el = document.getElementById('deptSelect');
@@ -3575,10 +3577,11 @@ const recAllowedPairs = () => {
   if (isAdminP(profile)) WH_KEYS.forEach(w=>deptKeysFor(w).forEach(d=>out.push({warehouse:w,department:d})));
   else {
     const lv=lvOf(profile), home=profile.warehouse;
-    if (lv>=5) WH_KEYS.forEach(w=>deptKeysFor(w).forEach(d=>out.push({warehouse:w,department:d})));
-    else if (lv===4 && home) deptKeysFor(home).forEach(d=>out.push({warehouse:home,department:d}));
-    else if (lv>=3 && home && profile.department) out.push({warehouse:home,department:profile.department});
-    (scopes||[]).filter(s=>s.profile_id===currentUser.id).forEach(s=>out.push({warehouse:s.warehouse,department:s.department}));
+    if (lv>=1 && lv<=3){
+      if (home && profile.department) out.push({warehouse:home,department:profile.department});
+    } else if (lv>=4){
+      (scopes||[]).filter(s=>s.profile_id===currentUser.id).forEach(s=>out.push({warehouse:s.warehouse,department:s.department}));
+    }
   }
   return [...new Map(out.map(p=>[p.warehouse+'|'+p.department,p])).values()];
 };
@@ -3586,24 +3589,31 @@ function renderRecordFilters(){
   const pairs=recAllowedPairs(), whs=[...new Set(pairs.map(p=>p.warehouse))];
   if (!whs.includes(REC.wh)) REC.wh=whs[0]||'';
   const w=document.getElementById('recordWh'), d=document.getElementById('recordDept'); if(!w||!d)return;
-  w.innerHTML=whs.map(x=>`<option value="${esc(x)}">${esc(WH_PLAIN[x]||x)}</option>`).join(''); w.value=REC.wh;
+  w.innerHTML=whs.length ? whs.map(x=>`<option value="${esc(x)}">${esc(WH_PLAIN[x]||x)}</option>`).join('') : '<option value="">ไม่มีสิทธิ์คลัง</option>'; w.value=REC.wh;
   const ds=[...new Set(pairs.filter(p=>p.warehouse===REC.wh).map(p=>p.department))];
   if(!ds.includes(REC.dept)) REC.dept=ds[0]||'';
-  d.innerHTML=ds.map(x=>`<option value="${esc(x)}">${esc(deptName(x,REC.wh))}</option>`).join(''); d.value=REC.dept;
+  d.innerHTML=ds.length ? ds.map(x=>`<option value="${esc(x)}">${esc(deptName(x,REC.wh))}</option>`).join('') : '<option value="">ไม่มีสิทธิ์แผนก</option>'; d.value=REC.dept;
   w.disabled=whs.length<2; d.disabled=ds.length<2;
 }
 function renderRecordPage(){
   renderRecordFilters();
+  const hasScope=!!(REC.wh&&REC.dept);
+  const addBtn=document.getElementById('recordAddBtn'); if(addBtn) addBtn.disabled=!hasScope;
   const min=daysAgoISO(3), max=todayISO();
   if(REC.date<min) REC.date=min;
   if(REC.date>max) REC.date=max;
   const input=document.getElementById('recordDateInput'); if(input){input.min=min;input.max=max;input.value=REC.date;}
   document.getElementById('recordToday').setAttribute('aria-pressed',String(REC.date===todayISO()));
   const cal=document.getElementById('recordCalBtn'); if(cal){cal.setAttribute('aria-pressed',String(REC.date!==todayISO()));cal.title=REC.date===todayISO()?'เลือกวันที่':`วันที่ ${fmtThaiDate(REC.date)||REC.date}`;}
-  const rows=(jobs||[]).filter(j=>j.details&&j.details.date===REC.date&&j.warehouse===REC.wh&&j.department===REC.dept)
-    .sort((a,b)=>String(b.details.start||'').localeCompare(String(a.details.start||'')));
+  const rows=hasScope
+    ? (jobs||[]).filter(j=>j.details&&j.details.date===REC.date&&j.warehouse===REC.wh&&j.department===REC.dept)
+      .sort((a,b)=>String(b.details.start||'').localeCompare(String(a.details.start||'')))
+    : [];
+  const emptyMsg=hasScope
+    ? 'ยังไม่มีงานในวันที่เลือก'
+    : 'ยังไม่ได้รับสิทธิ์คลัง/แผนก (staff_scope) — ติดต่อแอดมินเพื่อกำหนดสิทธิ์ก่อนบันทึกงาน';
   const body=document.getElementById('recordRows');
-  body.innerHTML=rows.map(j=>{const t=taskById(j.task_id),d=j.details||{};return `<tr><td>${esc(d.start||'–')}–${esc(d.end||'–')}</td><td>${esc(WH_PLAIN[j.warehouse]||j.warehouse)} · ${esc(deptName(j.department,j.warehouse))}</td><td>${esc(t?t.label:j.task_id)}</td><td>${esc(d.qty??'–')} ${esc(d.unitLabel||(t&&t.unitLabel)||'')}</td><td>${esc((j.crew||[]).join(', ')||'–')}</td><td>${esc(j.employee_name||'–')}</td></tr>`;}).join('')||'<tr><td colspan="6" class="empty">ยังไม่มีงานในวันที่เลือก</td></tr>';
+  body.innerHTML=rows.map(j=>{const t=taskById(j.task_id),d=j.details||{};return `<tr><td>${esc(d.start||'–')}–${esc(d.end||'–')}</td><td>${esc(WH_PLAIN[j.warehouse]||j.warehouse)} · ${esc(deptName(j.department,j.warehouse))}</td><td>${esc(t?t.label:j.task_id)}</td><td>${esc(d.qty??'–')} ${esc(d.unitLabel||(t&&t.unitLabel)||'')}</td><td>${esc((j.crew||[]).join(', ')||'–')}</td><td>${esc(j.employee_name||'–')}</td></tr>`;}).join('')||`<tr><td colspan="6" class="empty">${emptyMsg}</td></tr>`;
   document.getElementById('recordCount').textContent=`${rows.length} รายการ · ${fmtThaiDate(REC.date)||REC.date}`;
 }
 function recModal(){return document.getElementById('recordWizard');}
@@ -3651,7 +3661,7 @@ async function loadRecordCrew(){
   showRecordWizard(4);
 }
 function recordWizardEvents(){
-  document.getElementById('recordAddBtn')?.addEventListener('click',async()=>{if(!canSwitchToRecord())return;REC.group='';REC.task=null;REC.crew.clear();REC.people=[];REC.eligible=null;REC.crewWhTab=null;REC.form={};REC.date=REC.date||todayISO();const [g,t]=await Promise.all([sb.from('task_groups').select('warehouse,department,name').eq('warehouse',REC.wh).eq('department',REC.dept),sb.from('tasks').select('*').eq('active',true).eq('warehouse',REC.wh).eq('department',REC.dept)]);REC.groups=g.error?[]:(g.data||[]);REC.tasks=t.error?[]:(t.data||[]);showRecordWizard(1);});
+  document.getElementById('recordAddBtn')?.addEventListener('click',async()=>{if(!canSwitchToRecord()||!REC.wh||!REC.dept)return;REC.group='';REC.task=null;REC.crew.clear();REC.people=[];REC.eligible=null;REC.crewWhTab=null;REC.form={};REC.date=REC.date||todayISO();const [g,t]=await Promise.all([sb.from('task_groups').select('warehouse,department,name').eq('warehouse',REC.wh).eq('department',REC.dept),sb.from('tasks').select('*').eq('active',true).eq('warehouse',REC.wh).eq('department',REC.dept)]);REC.groups=g.error?[]:(g.data||[]);REC.tasks=t.error?[]:(t.data||[]);showRecordWizard(1);});
   document.getElementById('recordWh')?.addEventListener('change',e=>{REC.wh=e.target.value;REC.dept='';renderRecordPage();});
   document.getElementById('recordDept')?.addEventListener('change',e=>{REC.dept=e.target.value;renderRecordPage();});
   document.addEventListener('click',e=>{
@@ -3693,7 +3703,7 @@ function recordWizardEvents(){
 }
 async function saveRecordWizard(btn){
   const errEl=document.getElementById('recError'),fail=s=>{if(errEl)errEl.textContent=s;};
-  if(REC.busy)return; if(REC.eligible!=='ok'){fail('ยังตรวจสอบสิทธิ์รายชื่อไม่ได้ กรุณาปิดแล้วเปิดใหม่');return;}
+  if(REC.busy)return; if(!REC.wh||!REC.dept){fail('ยังไม่ได้รับสิทธิ์คลัง/แผนก — ติดต่อแอดมิน');return;} if(REC.eligible!=='ok'){fail('ยังตรวจสอบสิทธิ์รายชื่อไม่ได้ กรุณาปิดแล้วเปิดใหม่');return;}
   if(!REC.crew.size){fail('เลือกผู้ทำงานอย่างน้อย 1 คน');return;}
   const date=document.getElementById('recDate').value,start=document.getElementById('recStart').value,end=document.getElementById('recEnd').value,qty=Number(document.getElementById('recQty').value);
   if(date>todayISO()||date<daysAgoISO(3)){fail('เลือกวันที่ย้อนหลังได้ไม่เกิน 3 วัน');return;} if(!start||!end||end<=start){fail('เวลาจบต้องหลังเวลาเริ่ม');return;}if(!Number.isFinite(qty)||qty<0||document.getElementById('recQty').value===''){fail('กรอกจำนวนตั้งแต่ 0 ขึ้นไป');return;}

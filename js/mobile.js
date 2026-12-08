@@ -225,15 +225,16 @@ const isSupervisorRole = () => !!profile && !isAdmin() && myLv() >= 3;
 const isWriter = () => isAdmin() || isSupervisorRole();
 // jobs the current user may look at: LV1-2 see their own rows as-is (a crew job can be in another dept)
 const scopedJobList = () => isWorker() ? jobs : jobs.filter(j=>inScope(j.department) && inWh(j.warehouse));
-// Mirror of DB can_see: LV scope (LV5 all, LV4 home warehouse, LV1-3 home wh+dept)
-// plus staff_scope extras. UI only; DB is the truth.
+// Mirror of DB can_see: ADMIN all, LV1-3 home wh+dept only, LV4-5 staff_scope rows only.
+// UI only; DB is the truth.
 const myScopePairs = () => {
   if (isAdmin()) return WH_KEYS.flatMap(w => deptKeysFor(w).map(d => ({ warehouse:w, department:d })));
   const lv = myLv(), home = profile && profile.warehouse, out = [];
-  if (lv >= 5) WH_KEYS.forEach(w => deptKeysFor(w).forEach(d => out.push({ warehouse:w, department:d })));
-  else if (lv === 4 && home) deptKeysFor(home).forEach(d => out.push({ warehouse:home, department:d }));
-  else if (lv >= 1 && home && profile.department) out.push({ warehouse:home, department:profile.department });
-  myScope.forEach(s => out.push({ warehouse:s.warehouse, department:s.department }));
+  if (lv >= 1 && lv <= 3){
+    if (home && profile.department) out.push({ warehouse:home, department:profile.department });
+  } else if (lv >= 4){
+    myScope.forEach(s => out.push({ warehouse:s.warehouse, department:s.department }));
+  }
   const seen = new Set();
   return out.filter(p => { const k = p.warehouse+'|'+p.department; if (seen.has(k)) return false; seen.add(k); return true; });
 };
@@ -242,10 +243,7 @@ const deptsForWh = wh => [...new Set(myScopePairs().filter(p=>p.warehouse===wh).
 const myDepts = () => {
   if (!profile) return [];
   if (isAdmin()) return deptKeysFor(null);
-  const fromScope = [...new Set(myScopePairs().map(s=>s.department))];
-  if (fromScope.length) return fromScope;
-  if (Array.isArray(profile.departments) && profile.departments.length) return profile.departments;
-  return profile.department ? [profile.department] : [];
+  return [...new Set(myScopePairs().map(s=>s.department))];
 };
 const inScope = d => isAdmin() || myDepts().includes(d);
 const inWh = w => isAdmin() || myWarehouses().includes(w);
@@ -280,7 +278,9 @@ function hideLogin(){}
 function refreshRoleBadge(){
   const whs = myWarehouses().join('/');
   const depts = myDepts().map(d=>deptName(d)).join(', ');
-  const label = isAdmin() ? 'ผู้ดูแลระบบ' : `คลัง ${whs} · ${depts} · ${posLabel(profile)}`;
+  const label = isAdmin()
+    ? 'ผู้ดูแลระบบ'
+    : (whs && depts ? `คลัง ${whs} · ${depts} · ${posLabel(profile)}` : `ยังไม่มีสิทธิ์คลัง/แผนก · ${posLabel(profile)}`);
   document.getElementById('roleBadge').textContent = label;
 }
 
@@ -676,6 +676,12 @@ function renderStep1(){
     }
   }
   const q = document.getElementById('step1Q');
+  if (!whs.length){
+    if (q) q.textContent = 'ยังไม่มีสิทธิ์คลัง/แผนก';
+    document.getElementById('deptTiles').innerHTML = '<div class="empty-roster-inline">ยังไม่ได้รับสิทธิ์คลัง/แผนก (staff_scope) — ติดต่อแอดมินเพื่อกำหนดสิทธิ์ก่อนบันทึกงาน</div>';
+    flushScreenMotion('screen-step1');
+    return;
+  }
   if (q) q.textContent = !oWhVal ? 'เลือกคลังก่อน' : 'บันทึกงานฝั่งไหน?';
   const depts = oWhVal ? deptsForWh(oWhVal) : [];
   document.getElementById('deptTiles').innerHTML = depts.map(d=>`
@@ -890,7 +896,8 @@ function renderDoneFields(){
 // real choice to make (multi-department, or ADMIN).
 function pickedWh(selectId){
   const whs = myWarehouses();
-  if (whs.length <= 1) return whs[0] || 'A';
+  if (!whs.length) return null;
+  if (whs.length === 1) return whs[0];
   const sel = document.getElementById(selectId);
   return (sel && sel.value) || whs[0];
 }
@@ -899,14 +906,15 @@ function fillDeptSelect(selectId, fieldId, whSelectId){
   const field = document.getElementById(fieldId);
   if (!sel || !field) return;
   const wh = whSelectId ? pickedWh(whSelectId) : (oWhVal || myWarehouses()[0]);
-  const depts = wh ? deptsForWh(wh) : visibleDepts();
+  const depts = wh ? deptsForWh(wh) : [];
   sel.innerHTML = depts.map(d=>`<option value="${d}">${esc(deptName(d, wh))}</option>`).join('');
   field.hidden = depts.length <= 1;
 }
 function pickedDept(selectId, whSelectId){
   const wh = whSelectId ? pickedWh(whSelectId) : (oWhVal || myWarehouses()[0]);
-  const depts = wh ? deptsForWh(wh) : visibleDepts();
-  if (depts.length <= 1) return depts[0] || profile.department;
+  const depts = wh ? deptsForWh(wh) : [];
+  if (!depts.length) return null;
+  if (depts.length === 1) return depts[0];
   return document.getElementById(selectId).value || depts[0];
 }
 function fillWhSelect(selectId, fieldId){
@@ -1079,6 +1087,8 @@ function openAddTaskModal(lock, presetGroup){
 }
 function goTaskStage2(){
   const hint = document.getElementById('groupHint');
+  const { wh, dept } = taskModalScope();
+  if (!wh || !dept){ hint.textContent = 'ยังไม่ได้รับสิทธิ์คลัง/แผนก — ติดต่อแอดมิน'; return; }
   let grp = chosenTaskGroup();
   if (!grp){ hint.textContent = taskGroupPick === NEW_GROUP ? 'พิมพ์ชื่อกลุ่มใหม่ก่อน' : 'เลือกกลุ่มงานก่อน'; return; }
   const existing = scopeGroups();
@@ -1112,6 +1122,7 @@ document.getElementById('groupOnlyBtn').addEventListener('click', e=> withBusy('
   if (!pendingGroupIsNew){ closeAddTaskModal(); return; }
   const { wh, dept } = taskModalScope();
   const hint = document.getElementById('taskHint');
+  if (!wh || !dept){ hint.textContent = 'ยังไม่ได้รับสิทธิ์คลัง/แผนก — ติดต่อแอดมิน'; return; }
   hint.textContent = 'กำลังบันทึกกลุ่ม...';
   try{
     await saveTaskGroup(wh, dept, pendingGroup);
@@ -1131,6 +1142,7 @@ document.getElementById('taskSubmitBtn').addEventListener('click', e=> withBusy(
   if (!name){ hint.textContent = 'พิมพ์ชื่องานก่อน หรือกด "ปิด" ถ้ายังไม่มีชื่องาน'; return; }
   const lock = addTaskLock;
   const { wh, dept } = taskModalScope();
+  if (!wh || !dept){ hint.textContent = 'ยังไม่ได้รับสิทธิ์คลัง/แผนก — ติดต่อแอดมิน'; return; }
   if (taskNameState() === 'dup'){ hint.textContent = 'มีงานชื่อนี้แล้ว'; return; }
   const grp = pendingGroup;
   if (!grp){ closeTaskStage2(); return; }
@@ -1494,7 +1506,8 @@ document.getElementById('rosterSubmitBtn').addEventListener('click', e=> withBus
   const hint = document.getElementById('rosterHint');
   if(!name){ hint.textContent='พิมพ์ชื่อพนักงานก่อน'; return; }
   const wh = pickedWh('r-wh');
-  const dept = isAdmin() ? pickedDept('r-dept', 'r-wh') : (pickedDept('r-dept', 'r-wh') || myDepts()[0]);
+  const dept = pickedDept('r-dept', 'r-wh');
+  if (!wh || !dept){ hint.textContent = 'ยังไม่ได้รับสิทธิ์คลัง/แผนก — ติดต่อแอดมิน'; return; }
   if (roster.some(r=>r.name===name && r.department===dept && r.warehouse===wh)){ hint.textContent = `"${name}" มีอยู่ในรายชื่อแล้ว`; return; }
   hint.textContent = 'กำลังเพิ่ม...';
   try{

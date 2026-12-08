@@ -3594,8 +3594,12 @@ function renderRecordFilters(){
 }
 function renderRecordPage(){
   renderRecordFilters();
-  const input=document.getElementById('recordDay'); if(input){input.max=todayISO();input.value=REC.date;}
+  const min=daysAgoISO(3), max=todayISO();
+  if(REC.date<min) REC.date=min;
+  if(REC.date>max) REC.date=max;
+  const input=document.getElementById('recordDateInput'); if(input){input.min=min;input.max=max;input.value=REC.date;}
   document.getElementById('recordToday').setAttribute('aria-pressed',String(REC.date===todayISO()));
+  const cal=document.getElementById('recordCalBtn'); if(cal){cal.setAttribute('aria-pressed',String(REC.date!==todayISO()));cal.title=REC.date===todayISO()?'เลือกวันที่':`วันที่ ${fmtThaiDate(REC.date)||REC.date}`;}
   const rows=(jobs||[]).filter(j=>j.details&&j.details.date===REC.date&&j.warehouse===REC.wh&&j.department===REC.dept)
     .sort((a,b)=>String(b.details.start||'').localeCompare(String(a.details.start||'')));
   const body=document.getElementById('recordRows');
@@ -3650,8 +3654,22 @@ function recordWizardEvents(){
   document.getElementById('recordAddBtn')?.addEventListener('click',async()=>{if(!canSwitchToRecord())return;REC.group='';REC.task=null;REC.crew.clear();REC.people=[];REC.eligible=null;REC.crewWhTab=null;REC.form={};REC.date=REC.date||todayISO();const [g,t]=await Promise.all([sb.from('task_groups').select('warehouse,department,name').eq('warehouse',REC.wh).eq('department',REC.dept),sb.from('tasks').select('*').eq('active',true).eq('warehouse',REC.wh).eq('department',REC.dept)]);REC.groups=g.error?[]:(g.data||[]);REC.tasks=t.error?[]:(t.data||[]);showRecordWizard(1);});
   document.getElementById('recordWh')?.addEventListener('change',e=>{REC.wh=e.target.value;REC.dept='';renderRecordPage();});
   document.getElementById('recordDept')?.addEventListener('change',e=>{REC.dept=e.target.value;renderRecordPage();});
-  document.getElementById('recordDay')?.addEventListener('change',e=>{REC.date=e.target.value;renderRecordPage();});
-  document.getElementById('recordToday')?.addEventListener('click',()=>{REC.date=todayISO();renderRecordPage();});
+  document.addEventListener('click',e=>{
+    const pop=document.getElementById('recordDatePop');
+    if(e.target.closest('#recordCalBtn')){
+      if(!pop)return;
+      pop.hidden=!pop.hidden;
+      if(!pop.hidden){const input=document.getElementById('recordDateInput');input.min=daysAgoISO(3);input.max=todayISO();input.value=REC.date;}
+      return;
+    }
+    if(e.target.closest('#recordDateApplyBtn')){
+      const input=document.getElementById('recordDateInput'),value=input?.value;
+      if(!value||value<daysAgoISO(3)||value>todayISO()){if(input)input.reportValidity();return;}
+      REC.date=value;if(pop)pop.hidden=true;renderRecordPage();return;
+    }
+    if(e.target.closest('#recordToday')){REC.date=todayISO();if(pop)pop.hidden=true;renderRecordPage();return;}
+    if(pop&&!e.target.closest('#recordDatePick'))pop.hidden=true;
+  });
   document.addEventListener('click',async e=>{
     const crewWh=e.target.closest('[data-rec-wh]');if(crewWh){REC.crewWhTab=crewWh.dataset.recWh;showRecordWizard(4);return;}
     const b=e.target.closest('[data-rec-group],[data-rec-task],[data-rec-back],[data-rec-next],[data-rec-close]');if(!b)return;

@@ -165,6 +165,7 @@ const ICONS = {
   gift:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="9" width="18" height="4"/><rect x="4.5" y="13" width="15" height="8"/><path d="M12 9v12"/><path d="M12 9c-1.5-4-6-4-6-1s3 1 6 1z"/><path d="M12 9c1.5-4 6-4 6-1s-3 1-6 1z"/></svg>',
   toolbox:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="8" width="19" height="12" rx="2"/><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M2.5 13h19"/><path d="M10.5 13v2h3v-2"/></svg>',
   package:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3z"/><path d="M3 7.5 12 12l9-4.5"/><path d="M12 12v9"/></svg>',
+  erp:      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="8" height="9" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="14" width="8" height="7" rx="1.5"/></svg>',
 };
 const AV_PALETTE = [['#F4F6F8','#545B65'],['#FAEAE8','#AE3A32'],['#E9F0F5','#1B5E8C'],['#EFEBF8','#5B4A97'],['#FFF4D6','#9A6410'],['#E6F3EC','#1E7A4B']];
 function avatarHTML(name, size){
@@ -353,6 +354,8 @@ async function afterLogin(user){
   await loadDepartments();
   hideLogin();
   refreshRoleBadge();
+  const erpBtn = document.getElementById('erpBtn');
+  if (erpBtn) erpBtn.hidden = !allowedApps(profile).includes('erp');
   buildNav();
   await loadTasksFromDb();
   wireRealtime();
@@ -364,12 +367,20 @@ async function logout(){
   try { sessionStorage.removeItem('gw-app'); } catch (e) {}  // next person gets device routing again
   try { await sb.auth.signOut(); } catch (e) {}
   profile = null; currentUser = null;
+  const erpBtn = document.getElementById('erpBtn');
+  if (erpBtn) erpBtn.hidden = true;
   jobs = []; roster = [];
   dropRealtime();
   showSyncFail(false);
   goLogin();
 }
 document.getElementById('logoutBtn').addEventListener('click', ()=> logout());
+
+const _erpBtn = document.getElementById('erpBtn');
+if (_erpBtn){
+  _erpBtn.innerHTML = ICONS.erp + '<span>ERP</span>';
+  _erpBtn.addEventListener('click', ()=>{ if (window.gwSwitchTo) window.gwSwitchTo('erp'); });
+}
 
 document.getElementById('changePwBtn').innerHTML = ICONS.key;
 

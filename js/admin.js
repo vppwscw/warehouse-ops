@@ -148,6 +148,7 @@ const ICONS = {
   id:       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c0-3.9 3.1-6.5 7-6.5s7 2.6 7 6.5"/></svg>',
   logout:   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></svg>',
   chevron:  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 7l-5 5 5 5"/></svg>',
+  bolt:     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>',
 };
 
 let profile = null, currentUser = null;
@@ -458,22 +459,31 @@ const SECONDARY = [
 ];
 const ALL_NAV = [...NAV, ...SECONDARY];
 
+const canSwitchToRecord = () => !!profile && allowedApps(profile).includes('mobile') && (isAdminP(profile) || lvOf(profile) >= 3);
+
 // adminOnly items (ตำแหน่ง & LV) only show for ADMIN — rebuilt on login/logout
 function renderNav(){
   const items = NAV.filter(n => !n.adminOnly || isUserAdminFull());
   // non-admin sees only โปรไฟล์ของฉัน + ออกจากระบบ in the account menu
   const adm = canManageUsers();
+  const showRec = canSwitchToRecord();
   document.getElementById('gearBtn').hidden = !adm;
   document.getElementById('mobUsersBtn').hidden = !adm;
   document.getElementById('exportCsvBtn').hidden = !adm;
   document.getElementById('navList').innerHTML = items.map(n=>`
   <button type="button" class="navbtn" data-view="${n.id}" data-tip="${n.label}" aria-current="${n.id===activeView}">
     <span class="nav-ic">${ICONS[n.icon]}</span><span class="nav-tx">${n.label}</span>
-  </button>`).join('');
+  </button>`).join('') + (showRec ? `
+  <button type="button" class="navbtn" data-app-switch="mobile" data-tip="บันทึกงาน" aria-label="บันทึกงาน">
+    <span class="nav-ic">${ICONS.bolt}</span><span class="nav-tx">บันทึกงาน</span>
+  </button>` : '');
   document.getElementById('botNav').innerHTML = items.map(n=>`
   <button type="button" class="botbtn" data-view="${n.id}" aria-current="${n.id===activeView}">
     ${ICONS[n.icon]}<span>${n.short}</span>
-  </button>`).join('');
+  </button>`).join('') + (showRec ? `
+  <button type="button" class="botbtn" data-app-switch="mobile">
+    ${ICONS.bolt}<span>บันทึก</span>
+  </button>` : '');
 }
 renderNav();
 document.getElementById('deniedLockIcon').innerHTML = ICONS.lock;
@@ -687,6 +697,12 @@ document.addEventListener('click', e=>{
 
   if (e.target.closest('#mobUsersBtn')){ goView('users'); return; }
   if (e.target.closest('#mobProfileBtn')){ openProfileModal(); return; }
+
+  const appSwitchBtn = e.target.closest('[data-app-switch]');
+  if (appSwitchBtn){
+    if (window.gwSwitchTo) window.gwSwitchTo(appSwitchBtn.dataset.appSwitch);
+    return;
+  }
 
   const navBtn = e.target.closest('[data-view]');
   if (navBtn){ goView(navBtn.dataset.view); return; }

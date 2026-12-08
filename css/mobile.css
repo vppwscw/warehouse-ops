@@ -58,7 +58,7 @@ button,input,select{font-family:inherit;}
 
 .topbar{position:sticky;top:0;z-index:30;background:var(--night);background-image:var(--grid-deco);color:var(--on-dark);padding:calc(14px + env(safe-area-inset-top)) 20px 22px;border-radius:0 0 24px 24px;display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;overflow:hidden;}
 .topbar::after{content:"";position:absolute;top:0;left:50%;width:48px;height:4px;margin-left:-24px;background:var(--signal);border-radius:0 0 4px 4px;}
-.back-btn,.tb-brand,.role-badge,.topbar .icon-btn,.live-pill{order:1;margin-bottom:14px;}
+.back-btn,.tb-brand,.role-badge,.erp-btn,.topbar .icon-btn,.live-pill{order:1;margin-bottom:14px;}
 .back-btn{background:rgba(255,255,255,.1);border:none;color:var(--on-dark);display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;padding:0;cursor:pointer;flex:none;}
 .back-btn[hidden]{display:none;}
 .back-btn:not([hidden]) + .tb-brand .tb-logo{display:none;}
@@ -67,6 +67,10 @@ button,input,select{font-family:inherit;}
 .topbar-title{order:3;font-family:'IBM Plex Sans Thai',sans-serif;font-weight:700;font-size:24px;line-height:1.35;color:var(--on-dark);flex:0 0 100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .topbar .icon-btn{width:36px;height:36px;padding:0;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,.12);color:var(--on-dark);}
 .topbar .icon-btn:hover{color:var(--on-dark);background:rgba(255,255,255,.2);}
+.erp-btn{height:32px;padding:0 10px;border:none;border-radius:999px;background:rgba(255,255,255,.14);color:var(--on-dark);font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px;cursor:pointer;flex:none;white-space:nowrap;}
+.erp-btn:hover{background:rgba(255,255,255,.24);}
+.erp-btn[hidden]{display:none;}
+.erp-btn svg{width:14px;height:14px;flex:none;}
 .step-info{display:none;}
 .step-info.on{display:contents;}
 .step-label{order:2;flex:0 0 100%;font-size:12px;font-weight:600;color:var(--signal);margin-bottom:2px;}
@@ -241,7 +245,7 @@ input[type=time],input[type=date]{font-family:'IBM Plex Mono',monospace;}
 .pm-info dd{margin:0;color:var(--ink);word-break:break-all;}
 .role-badge{font-size:11px;font-weight:600;color:var(--on-dark-2);background:rgba(255,255,255,.12);padding:4px 9px;border-radius:999px;flex:none;white-space:nowrap;}
 /* narrow phones: the screen title wins the row — role is clear from the nav + shown at login */
-@media (max-width:430px){ .role-badge{display:none;} }
+@media (max-width:430px){ .role-badge,.tb-brand > span:not(.tb-logo){display:none;} }
 .login-overlay{position:fixed;inset:0;z-index:200;background:var(--night);background-image:var(--grid-deco);display:flex;flex-direction:column;justify-content:flex-end;align-items:center;overflow-y:auto;}
 .login-hero{flex:1;display:flex;align-items:center;justify-content:center;width:100%;padding:40px 24px 24px;}
 .login-hero .login-logo-img{background:#fff;border-radius:18px;padding:14px 18px;width:70%;max-width:240px;margin:0;}

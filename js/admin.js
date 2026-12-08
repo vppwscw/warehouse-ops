@@ -552,7 +552,7 @@ const VIEW_FILTERS = {
   employees: ['range','wh','dept','search'],
   skillmatrix: [],   // the Skill page has its own warehouse tabs, search and dept chips
   users:     [],   // users view has its own search + tabs
-  record:    [],   // record page has its own today / warehouse / department filters
+  record:    ['range','wh','dept'],
 };
 function syncFilterbar(){
   const show = VIEW_FILTERS[activeView] || ['range','wh','dept','search'];
@@ -560,6 +560,9 @@ function syncFilterbar(){
   set('rangeGroup','range'); set('whGroup','wh'); set('deptGroup','dept'); set('searchGroup','search');
   renderWhChips();     // may hide #whGroup further (single-warehouse user)
   buildDeptChips();
+  const whLabel=document.querySelector('#whGroup .fb-label'), deptLabel=document.querySelector('#deptGroup .fb-label');
+  if(whLabel) whLabel.textContent=activeView==='record'?'ฝั่ง':'คลัง';
+  if(deptLabel) deptLabel.textContent=activeView==='record'?'แผนก':'ฝั่ง';
   syncDatePick();
   const bar = document.getElementById('filterbar');
   if (bar){
@@ -584,9 +587,10 @@ function myWhList(){
 function buildDeptChips(){
   const el = document.getElementById('deptSelect');
   if (!el) return;
-  const keys = deptKeysFor(whFilter);
+  const recordPairs = activeView==='record' ? recAllowedPairs().filter(p=>whFilter==='ALL'||p.warehouse===whFilter) : null;
+  const keys = recordPairs ? [...new Set(recordPairs.map(p=>p.department))].sort() : deptKeysFor(whFilter);
   if (deptFilter !== 'ALL' && !keys.includes(deptFilter)) deptFilter = 'ALL';
-  el.innerHTML = [['ALL','ทั้งหมด'], ...keys.map(d=>[d, deptName(d, whFilter)])].map(([v,label])=>
+  el.innerHTML = [['ALL','ทั้งหมด'], ...keys.map(d=>[d, deptName(d, whFilter==='ALL' ? recordPairs?.find(p=>p.department===d)?.warehouse : whFilter)])].map(([v,label])=>
     `<option value="${esc(v)}" ${v===deptFilter?'selected':''}>${esc(label)}</option>`
   ).join('');
 }
@@ -597,7 +601,8 @@ function renderWhChips(){
   const isAdm = seesAllWh();
   const mine = myWhList();
   let opts;
-  if (isAdm) opts = [['ALL','ทั้งหมด'], ...WH_KEYS.map(w=>[w, w])];
+  if (activeView==='record') opts = [['ALL','ทั้งหมด'], ...mine.map(w=>[w, w])];
+  else if (isAdm) opts = [['ALL','ทั้งหมด'], ...WH_KEYS.map(w=>[w, w])];
   else if (mine.length >= 2) opts = mine.map(w=>[w, w]);   // toggle A/B, no "ทั้งหมด"
   else opts = null;                                        // 0–1 warehouse -> no filter
 
@@ -650,7 +655,7 @@ function goView(id){
   if (id==='users') Promise.all([refreshUsers(), refreshScopes()]).then(renderUsersTable);
   if (id==='tasks') refreshTasksAdmin().then(render);
   if (id==='employees'){ allJobsStale = true; refreshEmployeesAll().then(render); }
-  if (id==='record') { dateRange='today'; renderRecordPage(); }
+  if (id==='record') { searchTerm=''; const si=document.getElementById('searchInput'); if(si)si.value=''; renderRecordPage(); }
   render();
 }
 
@@ -3593,34 +3598,24 @@ const recAllowedPairs = () => {
 };
 function renderRecordFilters(){
   const pairs=recAllowedPairs(), whs=[...new Set(pairs.map(p=>p.warehouse))];
-  if (!whs.includes(REC.wh)) REC.wh=whs[0]||'';
-  const w=document.getElementById('recordWh'), d=document.getElementById('recordDept'); if(!w||!d)return;
-  w.innerHTML=whs.length ? whs.map(x=>`<option value="${esc(x)}">${esc(WH_PLAIN[x]||x)}</option>`).join('') : '<option value="">ไม่มีสิทธิ์คลัง</option>'; w.value=REC.wh;
-  const ds=[...new Set(pairs.filter(p=>p.warehouse===REC.wh).map(p=>p.department))];
-  if(!ds.includes(REC.dept)) REC.dept=ds[0]||'';
-  d.innerHTML=ds.length ? ds.map(x=>`<option value="${esc(x)}">${esc(deptName(x,REC.wh))}</option>`).join('') : '<option value="">ไม่มีสิทธิ์แผนก</option>'; d.value=REC.dept;
-  w.disabled=whs.length<2; d.disabled=ds.length<2;
+  const targetPair=deptFilter!=='ALL' ? pairs.find(p=>(whFilter==='ALL'||p.warehouse===whFilter)&&p.department===deptFilter) : null;
+  const targetWh=targetPair?.warehouse || (whFilter==='ALL'?(whs[0]||''):whFilter);
+  const candidates=pairs.filter(p=>p.warehouse===targetWh);
+  REC.wh=targetWh;
+  if(!candidates.some(p=>p.department===REC.dept)) REC.dept=(deptFilter!=='ALL'&&candidates.some(p=>p.department===deptFilter)?deptFilter:candidates[0]?.department)||'';
 }
 function renderRecordPage(){
   renderRecordFilters();
-  const hasScope=!!(REC.wh&&REC.dept);
+  const hasScope=recAllowedPairs().length>0;
   const addBtn=document.getElementById('recordAddBtn'); if(addBtn) addBtn.disabled=!hasScope;
-  const min=daysAgoISO(3), max=todayISO();
-  if(REC.date<min) REC.date=min;
-  if(REC.date>max) REC.date=max;
-  const input=document.getElementById('recordDateInput'); if(input){input.min=min;input.max=max;input.value=REC.date;}
-  document.getElementById('recordToday').setAttribute('aria-pressed',String(REC.date===todayISO()));
-  const cal=document.getElementById('recordCalBtn'); if(cal){cal.setAttribute('aria-pressed',String(REC.date!==todayISO()));cal.title=REC.date===todayISO()?'เลือกวันที่':`วันที่ ${fmtThaiDate(REC.date)||REC.date}`;}
-  const rows=hasScope
-    ? (jobs||[]).filter(j=>j.details&&j.details.date===REC.date&&j.warehouse===REC.wh&&j.department===REC.dept)
-      .sort((a,b)=>String(b.details.start||'').localeCompare(String(a.details.start||'')))
-    : [];
+  const rows=hasScope ? filteredJobs().filter(j=>recAllowedPairs().some(p=>p.warehouse===j.warehouse&&p.department===j.department))
+    .sort((a,b)=>String(b.details?.date||'').localeCompare(String(a.details?.date||''))||String(b.details?.start||'').localeCompare(String(a.details?.start||''))) : [];
   const emptyMsg=hasScope
-    ? 'ยังไม่มีงานในวันที่เลือก'
+    ? 'ยังไม่มีงานในช่วงที่เลือก'
     : 'ยังไม่ได้รับสิทธิ์คลัง/แผนก (staff_scope) — ติดต่อแอดมินเพื่อกำหนดสิทธิ์ก่อนบันทึกงาน';
   const body=document.getElementById('recordRows');
   body.innerHTML=rows.map(j=>{const t=taskById(j.task_id),d=j.details||{};return `<tr><td>${esc(formatTimeBkk(d.start))}–${esc(formatTimeBkk(d.end))}</td><td>${esc(WH_PLAIN[j.warehouse]||j.warehouse)} · ${esc(deptName(j.department,j.warehouse))}</td><td>${esc(t?t.label:j.task_id)}</td><td>${esc(d.qty??'–')} ${esc(d.unitLabel||(t&&t.unitLabel)||'')}</td><td>${esc((j.crew||[]).join(', ')||'–')}</td><td>${esc(j.employee_name||'–')}</td></tr>`;}).join('')||`<tr><td colspan="6" class="empty">${emptyMsg}</td></tr>`;
-  document.getElementById('recordCount').textContent=`${rows.length} รายการ · ${fmtThaiDate(REC.date)||REC.date}`;
+  document.getElementById('recordCount').textContent=`${rows.length} รายการ · ${rangeLabel()} · ${whFilter==='ALL'?'ทั้งหมด':esc(WH_PLAIN[whFilter]||whFilter)} · ${deptFilter==='ALL'?'ทุกแผนก':esc(deptName(deptFilter,whFilter==='ALL'?undefined:whFilter))}`;
 }
 function recModal(){return document.getElementById('recordWizard');}
 function closeRecordWizard(){const m=recModal();if(m)m.remove();}
@@ -3669,24 +3664,6 @@ async function loadRecordCrew(){
 }
 function recordWizardEvents(){
   document.getElementById('recordAddBtn')?.addEventListener('click',async()=>{if(!canSwitchToRecord()||!REC.wh||!REC.dept)return;REC.group='';REC.task=null;REC.crew.clear();REC.people=[];REC.eligible=null;REC.crewWhTab=null;REC.form={};REC.date=REC.date||todayISO();const [g,t]=await Promise.all([sb.from('task_groups').select('warehouse,department,name').eq('warehouse',REC.wh).eq('department',REC.dept),sb.from('tasks').select('*').eq('active',true).eq('warehouse',REC.wh).eq('department',REC.dept)]);REC.groups=g.error?[]:(g.data||[]);REC.tasks=t.error?[]:(t.data||[]);showRecordWizard(1);});
-  document.getElementById('recordWh')?.addEventListener('change',e=>{REC.wh=e.target.value;REC.dept='';renderRecordPage();});
-  document.getElementById('recordDept')?.addEventListener('change',e=>{REC.dept=e.target.value;renderRecordPage();});
-  document.addEventListener('click',e=>{
-    const pop=document.getElementById('recordDatePop');
-    if(e.target.closest('#recordCalBtn')){
-      if(!pop)return;
-      pop.hidden=!pop.hidden;
-      if(!pop.hidden){const input=document.getElementById('recordDateInput');input.min=daysAgoISO(3);input.max=todayISO();input.value=REC.date;}
-      return;
-    }
-    if(e.target.closest('#recordDateApplyBtn')){
-      const input=document.getElementById('recordDateInput'),value=input?.value;
-      if(!value||value<daysAgoISO(3)||value>todayISO()){if(input)input.reportValidity();return;}
-      REC.date=value;if(pop)pop.hidden=true;renderRecordPage();return;
-    }
-    if(e.target.closest('#recordToday')){REC.date=todayISO();if(pop)pop.hidden=true;renderRecordPage();return;}
-    if(pop&&!e.target.closest('#recordDatePick'))pop.hidden=true;
-  });
   document.addEventListener('click',async e=>{
     const unitOption=e.target.closest('[data-rec-unit]');
     if(unitOption){const input=document.getElementById('recUnit');if(input){input.value=unitOption.dataset.recUnit;REC.unit=input.value;showRecordWizard(3);}return;}

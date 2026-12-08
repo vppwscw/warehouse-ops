@@ -12,7 +12,7 @@ RETURNS TABLE (
   user_id uuid,
   email text,
   action text,
-  ip_address inet,
+  ip_address text,
   created_at timestamptz
 )
 LANGUAGE sql
@@ -28,10 +28,7 @@ AS $$
            WHEN 'logout' THEN 'logout'
            ELSE a.payload->>'action'
          END AS action,
-         CASE
-           WHEN a.ip_address ~ '^[0-9A-Fa-f:.]+$' THEN a.ip_address::inet
-           ELSE NULL
-         END AS ip_address,
+         NULLIF(a.ip_address, '') AS ip_address,
          a.created_at
   FROM auth.audit_log_entries AS a
   WHERE public.is_admin()

@@ -17,7 +17,7 @@
 <script src="js/gateway.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="js/sidebar-init.js?v=2"></script>
-<link rel="stylesheet" href="css/admin.css?v=102">
+<link rel="stylesheet" href="css/admin.css?v=103">
 <link rel="stylesheet" href="css/erp-v10.css?v=2">
 </head>
 <body>
@@ -240,6 +240,26 @@
         <thead><tr><th>ชื่อ</th><th>ตำแหน่ง</th><th>คลัง · แผนก</th><th>ระบบ</th><th>สถานะ</th><th></th></tr></thead>
         <tbody id="usersList"></tbody>
       </table></div>
+    </section>
+
+    <!-- ===== VIEW: ACTIVITY LOG (ADMIN only) ===== -->
+    <section class="view" id="view-activitylog">
+      <div class="users-head"><div class="users-head-tx"><p class="sub">บันทึกกิจกรรมงานในระบบ · แสดงเวลาประเทศไทย (UTC+7)</p></div></div>
+      <div class="activity-gap-note" role="note">ยังไม่รวมการเข้าสู่ระบบ ออกจากระบบ และการเปลี่ยนค่าผู้ดูแล เพราะยังไม่มีช่องทางอ่าน log ของ Supabase Auth ที่ปลอดภัยสำหรับหน้านี้</div>
+      <div class="users-filters activity-filters">
+        <label class="fb-group activity-action"><span class="fb-label">การกระทำ</span><select class="fb-select" id="activityActionFilter" aria-label="กรองตามการกระทำ">
+          <option value="ALL">ทั้งหมด</option><option value="login">เข้าสู่ระบบ</option><option value="logout">ออกจากระบบ</option>
+          <option value="job.insert">บันทึกงาน</option><option value="job.update">แก้ไขงาน</option><option value="job.delete">ลบงาน</option>
+          <option value="job.approve">อนุมัติงาน</option><option value="admin.change">เปลี่ยนการตั้งค่าแอดมิน</option>
+        </select></label>
+        <div class="searchbox users-search activity-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input type="search" id="activityNameSearch" placeholder="ค้นหาชื่อผู้ใช้" autocomplete="off" aria-label="ค้นหาชื่อผู้ใช้"></div>
+        <button type="button" class="btn-sm" id="activityRefresh">รีเฟรช</button>
+      </div>
+      <div class="u-table-wrap activity-table-wrap"><table class="u-table activity-table">
+        <thead><tr><th>เวลา</th><th>ผู้ใช้</th><th>การกระทำ</th><th>งาน / เป้าหมาย</th><th>ฝั่ง / หน่วยงาน</th><th>IP</th><th>อุปกรณ์</th><th>รายละเอียด</th></tr></thead>
+        <tbody id="activityLogRows"><tr><td colspan="8" class="empty">เลือกหน้านี้เพื่อโหลดประวัติ</td></tr></tbody>
+      </table></div>
+      <div class="activity-pager"><span id="activityLogStatus" aria-live="polite">–</span><div><button type="button" class="btn-sm" id="activityPrev" disabled>ก่อนหน้า</button><button type="button" class="btn-sm" id="activityNext" disabled>ถัดไป</button></div></div>
     </section>
   </main>
 
@@ -512,6 +532,6 @@
   .record-create button{min-height:40px}
 }
 </style>
-<script src="js/admin.js?v=117"></script>
+<script src="js/admin.js?v=118"></script>
 </body>
 </html>

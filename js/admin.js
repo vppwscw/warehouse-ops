@@ -156,6 +156,9 @@ let jobs = [], roster = [], users = [], allEmployees = [], taskList = [], scopes
 let realtimeChannel = null;
 let dateRange = 'today', deptFilter = 'ALL', whFilter = 'ALL', searchTerm = '', activeView = 'dashboard';
 let dateFrom = null, dateTo = null;   // ISO yyyy-mm-dd, used when dateRange === 'custom'
+const ACTIVITY_PAGE_SIZE = 50;
+let activityAction = 'ALL', activityNameQuery = '', activityRows = [], activityBusy = false;
+let activityError = '', activityHasMore = false, activityCursors = [null], activityRequest = 0, activitySearchTimer = null;
 
 // ---------- URL hash deep-link (2026-09-17) ----------
 // view + คลัง + ฝั่ง + ช่วงวัน ผูกกับ #hash ไว้ — refresh/แชร์ลิงก์แล้วไม่เสีย
@@ -458,6 +461,7 @@ const NAV = [
   {id:'tasks',      label:'ชนิดงาน',      short:'ชนิด',   icon:'box',   title:'ชนิดงาน', sub:'ชนิดงานทั้งหมดของแต่ละฝั่ง — ปิดใช้งานหรือลบถาวรได้'},
   {id:'employees',  label:'พนักงาน',      short:'คน',    icon:'users', title:'พนักงาน', sub:'สรุปจำนวนงานที่ทำของพนักงานแต่ละคน'},
   {id:'skillmatrix', label:'Skill Matrix', short:'สกิล',  icon:'matrix', title:'Skill Matrix', sub:'ใครทำงานชนิดไหนได้บ้าง — แต้มนับจากจำนวนครั้งที่เคยทำสำเร็จ'},
+  {id:'activitylog', label:'ประวัติการใช้งาน', short:'ประวัติ', icon:'list', title:'ประวัติการใช้งาน', sub:'รายการกิจกรรมในระบบสำหรับผู้ดูแล', adminOnly:true},
 ];
 // Secondary — reached via the gear icon in the header, not the main nav.
 const SECONDARY = [
@@ -553,6 +557,7 @@ const VIEW_FILTERS = {
   skillmatrix: [],   // the Skill page has its own warehouse tabs, search and dept chips
   users:     [],   // users view has its own search + tabs
   record:    ['range','wh','dept'],
+  activitylog: ['range','wh'],
 };
 function syncFilterbar(){
   const show = VIEW_FILTERS[activeView] || ['range','wh','dept','search'];
@@ -635,13 +640,14 @@ function applyCustomRange(){
   dateFrom = f; dateTo = t; dateRange = 'custom';
   document.getElementById('datePop').hidden = true;
   document.querySelectorAll('#rangeChips .chip').forEach(c=>c.setAttribute('aria-pressed','false'));
-  syncDatePick(); render();
+  syncDatePick(); render(); if(activeView==='activitylog')reloadActivityLogPage();
 }
 
 function goView(id){
   if (id === 'queue') id = 'dashboard';   // approval queue removed 2026-11-24
   if (id === 'record' && !canSwitchToRecord()) return;
   if (id === 'users' && !canManageUsers()){ openProfileModal(); return; }
+  if (id === 'activitylog' && !isUserAdminFull()) id = 'dashboard';
   if (id === 'positions'){ id = isUserAdminFull() ? 'users' : 'dashboard'; if (id==='users') setTimeout(openPosModal, 0); }
   activeView = id;
   syncFilterbar();
@@ -653,6 +659,7 @@ function goView(id){
   document.querySelectorAll('[data-top-views]').forEach(el=>el.classList.toggle('off', !el.dataset.topViews.split(' ').includes(id)));
   document.getElementById('addDeptOpenBtn').hidden = isReadOnly();
   if (id==='users') Promise.all([refreshUsers(), refreshScopes()]).then(renderUsersTable);
+  if (id==='activitylog') { resetActivityLogPages(); Promise.resolve(users.length ? null : refreshUsers()).then(loadActivityLogPage); }
   if (id==='tasks') refreshTasksAdmin().then(render);
   if (id==='employees'){ allJobsStale = true; refreshEmployeesAll().then(render); }
   if (id==='record') { searchTerm=''; const si=document.getElementById('searchInput'); if(si)si.value=''; renderRecordPage(); }
@@ -660,8 +667,14 @@ function goView(id){
 }
 
 document.addEventListener('change', e=>{
-  if (e.target.id === 'whSelect'){ whFilter = e.target.value; buildDeptChips(); render(); return; }
+  if (e.target.id === 'whSelect'){ whFilter = e.target.value; buildDeptChips(); render(); if(activeView==='activitylog')reloadActivityLogPage(); return; }
   if (e.target.id === 'deptSelect'){ deptFilter = e.target.value; render(); return; }
+  if (e.target.id === 'activityActionFilter'){ reloadActivityLogPage(); return; }
+});
+document.addEventListener('input', e=>{
+  if(e.target.id!=='activityNameSearch')return;
+  clearTimeout(activitySearchTimer);
+  activitySearchTimer=setTimeout(reloadActivityLogPage,250);
 });
 
 // keyboard support for the sortable table headers (mouse-only before —
@@ -714,6 +727,10 @@ document.addEventListener('click', e=>{
   if (e.target.closest('#mobUsersBtn')){ goView('users'); return; }
   if (e.target.closest('#mobProfileBtn')){ openProfileModal(); return; }
 
+  if (e.target.closest('#activityPrev')){ if(!activityBusy&&activityCursors.length>1){activityCursors.pop();loadActivityLogPage();} return; }
+  if (e.target.closest('#activityNext')){ if(!activityBusy&&activityHasMore&&activityRows.length){const last=activityRows[activityRows.length-1];activityCursors.push({created_at:last.created_at,id:last.id});loadActivityLogPage();} return; }
+  if (e.target.closest('#activityRefresh')){ reloadActivityLogPage(); return; }
+
   const appSwitchBtn = e.target.closest('[data-app-switch]');
   if (appSwitchBtn){
     if (window.gwSwitchTo) window.gwSwitchTo(appSwitchBtn.dataset.appSwitch);
@@ -728,7 +745,7 @@ document.addEventListener('click', e=>{
     document.querySelectorAll('#rangeChips .chip').forEach(c=>c.setAttribute('aria-pressed','false'));
     rangeChip.setAttribute('aria-pressed','true');
     dateRange = rangeChip.dataset.range; dateFrom = dateTo = null;
-    syncDatePick(); render(); return;
+    syncDatePick(); render(); if(activeView==='activitylog')reloadActivityLogPage(); return;
   }
   if (e.target.closest('#calBtn')){
     const pop = document.getElementById('datePop');
@@ -744,7 +761,7 @@ document.addEventListener('click', e=>{
     dateFrom = dateTo = null; dateRange = 'all';
     document.getElementById('datePop').hidden = true;
     document.querySelectorAll('#rangeChips .chip').forEach(c=>c.setAttribute('aria-pressed', c.dataset.range==='all'));
-    syncDatePick(); render(); return;
+    syncDatePick(); render(); if(activeView==='activitylog')reloadActivityLogPage(); return;
   }
   // click outside the date popover closes it
   if (!e.target.closest('#datePick')){
@@ -3706,6 +3723,111 @@ async function saveRecordWizard(btn){
 }
 recordWizardEvents();
 
+const ACTIVITY_ACTION_LABELS = {
+  login:'เข้าสู่ระบบ', logout:'ออกจากระบบ', 'job.insert':'บันทึกงาน',
+  'job.update':'แก้ไขงาน', 'job.delete':'ลบงาน', 'job.approve':'อนุมัติงาน',
+  'admin.change':'เปลี่ยนการตั้งค่าแอดมิน'
+};
+function resetActivityLogPages(){
+  activityCursors=[null]; activityRows=[]; activityHasMore=false; activityError='';
+}
+function reloadActivityLogPage(){
+  if(!isUserAdminFull()||activeView!=='activitylog')return;
+  activityAction=document.getElementById('activityActionFilter')?.value||'ALL';
+  activityNameQuery=String(document.getElementById('activityNameSearch')?.value||'').trim().toLocaleLowerCase('th');
+  resetActivityLogPages();
+  loadActivityLogPage();
+}
+function nextActivityDate(iso){
+  const d=new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate()+1);
+  return d.toISOString().slice(0,10);
+}
+function activityDateBounds(){
+  if(dateRange==='today')return [todayISO(),todayISO()];
+  if(dateRange==='week')return [daysAgoISO(6),todayISO()];
+  if(dateRange==='month')return [daysAgoISO(29),todayISO()];
+  if(dateRange==='custom'&&dateFrom&&dateTo)return [dateFrom,dateTo];
+  return null;
+}
+async function loadActivityLogPage(){
+  if(!isUserAdminFull())return;
+  const request=++activityRequest, cursor=activityCursors[activityCursors.length-1];
+  activityBusy=true; activityError=''; renderActivityLogPage();
+  try{
+    let userIds=null;
+    if(activityNameQuery){
+      userIds=users.filter(u=>String(u.full_name||'').toLocaleLowerCase('th').includes(activityNameQuery)).map(u=>u.id).filter(Boolean);
+      if(!userIds.length){activityRows=[];activityHasMore=false;activityBusy=false;renderActivityLogPage();return;}
+    }
+    let q=sb.from('activity_log')
+      .select('id,user_id,action,target_table,target_id,warehouse,department,ip_address,user_agent,details,created_at')
+      .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(ACTIVITY_PAGE_SIZE+1);
+    const bounds=activityDateBounds();
+    if(bounds){
+      q=q.gte('created_at',new Date(`${bounds[0]}T00:00:00+07:00`).toISOString())
+        .lt('created_at',new Date(`${nextActivityDate(bounds[1])}T00:00:00+07:00`).toISOString());
+    }
+    if(whFilter!=='ALL')q=q.eq('warehouse',whFilter);
+    if(activityAction!=='ALL')q=q.eq('action',activityAction);
+    if(userIds)q=q.in('user_id',userIds);
+    if(cursor){
+      const stamp=String(cursor.created_at||'').replace(/[(),]/g,'');
+      q=q.or(`created_at.lt.${stamp},and(created_at.eq.${stamp},id.lt.${Number(cursor.id)})`);
+    }
+    const {data,error}=await q;
+    if(error)throw error;
+    if(request!==activityRequest)return;
+    const rows=data||[];
+    activityHasMore=rows.length>ACTIVITY_PAGE_SIZE;
+    activityRows=rows.slice(0,ACTIVITY_PAGE_SIZE);
+  }catch(e){
+    if(request!==activityRequest)return;
+    activityError=(e&&e.message)||'โหลดประวัติการใช้งานไม่สำเร็จ';
+    activityRows=[]; activityHasMore=false;
+  }finally{
+    if(request===activityRequest){activityBusy=false;renderActivityLogPage();}
+  }
+}
+function formatActivityTime(value){
+  if(!value)return '–';
+  const date=new Date(value); if(Number.isNaN(date.getTime()))return '–';
+  return new Intl.DateTimeFormat('th-TH-u-nu-latn',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(date);
+}
+function shortActivityDevice(value){
+  const ua=String(value||'').toLowerCase(); if(!ua)return '–';
+  const platform=/android/.test(ua)?'Android':/iphone|ipad|ipod/.test(ua)?'iOS':/windows/.test(ua)?'Windows':/macintosh|mac os/.test(ua)?'macOS':/linux/.test(ua)?'Linux':'อุปกรณ์';
+  const browser=/edg\//.test(ua)?'Edge':/opr\//.test(ua)?'Opera':/firefox\//.test(ua)?'Firefox':/chrome\//.test(ua)&&!/edg\//.test(ua)?'Chrome':/safari\//.test(ua)?'Safari':'เบราว์เซอร์';
+  return `${platform} · ${browser}`;
+}
+function activityDetailText(row){
+  const d=row.details&&typeof row.details==='object'?row.details:{};
+  const out=[];
+  if(Array.isArray(d.changed_fields)&&d.changed_fields.length)out.push(`ช่องที่เปลี่ยน: ${d.changed_fields.map(String).join(', ')}`);
+  if(d.status_old!=null||d.status_new!=null)out.push(`สถานะ: ${d.status_old??'–'} → ${d.status_new??'–'}`);
+  if(d.actor==='system')out.push('ระบบดำเนินการ');
+  return out.join(' · ')||'–';
+}
+function renderActivityLogPage(){
+  if(!isUserAdminFull())return;
+  const body=document.getElementById('activityLogRows'),status=document.getElementById('activityLogStatus');
+  const prev=document.getElementById('activityPrev'),next=document.getElementById('activityNext');
+  if(!body)return;
+  if(activityBusy)body.innerHTML='<tr><td colspan="9" class="empty">กำลังโหลดประวัติ…</td></tr>';
+  else if(activityError)body.innerHTML=`<tr><td colspan="9" class="empty">${esc(activityError)}</td></tr>`;
+  else if(!activityRows.length)body.innerHTML='<tr><td colspan="9" class="empty">ไม่พบประวัติในตัวกรองนี้</td></tr>';
+  else body.innerHTML=activityRows.map(row=>{
+    const user=users.find(u=>String(u.id)===String(row.user_id));
+    const actor=row.details?.actor==='system'?'ระบบ':user?.full_name||'ไม่พบชื่อผู้ใช้';
+    const target=row.target_id?`${row.target_table||'เป้าหมาย'} #${row.target_id}`:row.target_table||'–';
+    const scope=[row.warehouse,row.department?deptName(row.department,row.warehouse):''].filter(Boolean).join(' · ')||'–';
+    return `<tr><td class="activity-time">${esc(formatActivityTime(row.created_at))}</td><td>${esc(actor)}</td><td>${esc(ACTIVITY_ACTION_LABELS[row.action]||row.action||'–')}</td><td>${esc(target)}</td><td>${esc(scope)}</td><td>${esc(row.ip_address||'–')}</td><td>${esc(shortActivityDevice(row.user_agent))}</td><td class="activity-details">${esc(activityDetailText(row))}</td></tr>`;
+  }).join('');
+  const page=activityCursors.length;
+  if(status)status.textContent=activityBusy?'กำลังค้นหา…':`หน้า ${page} · ${activityRows.length} รายการ${activityHasMore?' · ยังมีรายการถัดไป':''}`;
+  if(prev)prev.disabled=activityBusy||activityCursors.length<=1;
+  if(next)next.disabled=activityBusy||!activityHasMore;
+}
+
 function render(){
   if (loadError){ showViewState('error'); return; }
   if (firstLoad){ showViewState('loading'); return; }
@@ -3729,6 +3851,8 @@ function render(){
     renderTasksAdmin();
   } else if (activeView==='users'){
     renderUsersTable();
+  } else if (activeView==='activitylog'){
+    renderActivityLogPage();
   } else if (activeView==='record'){
     renderRecordPage();
   }

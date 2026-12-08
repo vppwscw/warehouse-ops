@@ -197,7 +197,8 @@ function minutesBetween(start,end){
 }
 
 let roster = [];   // employees rows for the visible department(s)
-let crewEligibleIds = null;   // Set of employee ID strings allowed as crew (from crew_eligible_employee_ids RPC)
+let crewRoster = []; // Full picker roster returned by crew_eligible_employees()
+let crewEligibleIds = null;   // Set of employee ID strings allowed as crew
 let crewEligibleError = null; // non-null when eligibility RPC fails; fail closed and show error
 let jobs = [];      // grouped job entries for the visible department(s)
 let myScope = [];   // staff_scope rows {warehouse, department} for the current user
@@ -368,7 +369,7 @@ async function logout(){
   try { await sb.auth.signOut(); } catch (e) {}
   profile = null; currentUser = null;
   jobs = []; roster = [];
-  crewEligibleIds = null; crewEligibleError = null;
+  crewRoster = []; crewEligibleIds = null; crewEligibleError = null;
   dropRealtime();
   showSyncFail(false);
   goLogin();
@@ -743,7 +744,7 @@ function renderStep2(){
 }
 
 // LV4+ and ADMIN must not be selectable as crew when recording jobs.
-// Eligibility comes from crew_eligible_employee_ids() RPC (fail closed if unavailable).
+// Eligible picker rows come directly from crew_eligible_employees() (fail closed if unavailable).
 function isCrewEligible(r){
   if (!r) return false;
   if (profile && r.profile_id && profile.id && String(r.profile_id) === String(profile.id)){
@@ -766,7 +767,7 @@ function openRecordModal(){
     return;
   }
   if (crew.length===0){ h.textContent = 'แตะเลือกคนอย่างน้อย 1 คนก่อน'; return; }
-  const names = crew.map(id => (roster.find(r=>String(r.id)===String(id))||{}).name).filter(Boolean);
+  const names = crew.map(id => (crewRoster.find(r=>String(r.id)===String(id))||{}).name).filter(Boolean);
   document.getElementById('recordCrewText').textContent = `${names.length} คน: ${names.join(', ')}`;
   document.getElementById('openHint').textContent = '';
   document.getElementById('recordBackdrop').classList.add('open');
@@ -782,7 +783,7 @@ function renderCrewList(){
   const tab = crewWhTab || oWhVal;
   const tabs = document.getElementById('crewWhTabs');
   if (tabs) tabs.innerHTML = WH_KEYS.map(w=>{
-    const n = crew.filter(id=>{ const r = roster.find(x=>String(x.id)===String(id)); return r && (r.warehouse||oWhVal)===w; }).length;
+    const n = crew.filter(id=>{ const r = crewRoster.find(x=>String(x.id)===String(id)); return r && (r.warehouse||oWhVal)===w; }).length;
     return `<button type="button" class="wh-btn ${tab===w?'on':''}" data-crew-wh="${w}" aria-pressed="${tab===w}">${esc(WH_PLAIN[w])}${w===oWhVal?'':' (มาช่วย)'}${n?` · ${n}`:''}</button>`;
   }).join('');
   if (crewEligibleError || crewEligibleIds === null){
@@ -795,8 +796,9 @@ function renderCrewList(){
   const inTab = r => (r.warehouse||oWhVal) === tab;
   const match = r => !q || String(r.name).toLowerCase().includes(q);
   const isHome = r => tab===oWhVal && r.department===oDeptVal;
-  const home = roster.filter(r=>isCrewEligible(r) && inTab(r) && isHome(r) && match(r)).sort(byName);
-  const rest = roster.filter(r=>isCrewEligible(r) && inTab(r) && !isHome(r) && match(r)).sort(byName);
+  const home = crewRoster.filter(r=>isCrewEligible(r) && inTab(r) && isHome(r) && match(r)).sort(byName);
+  const rest = crewRoster.filter(r=>isCrewEligible(r) && inTab(r) && !isHome(r) && match(r)).sort(byName);
+  const otherDepts = [...new Set(rest.map(r=>r.department||''))].sort((a,b)=>String(a).localeCompare(String(b),'th'));
   const item = r => `
       <button type="button" class="emp-check" data-pick-emp="${esc(r.id)}" aria-pressed="${crew.includes(String(r.id))}">
         <span class="ec-av">${esc(Array.from(String(r.name).trim())[0]||'')}</span>
@@ -805,7 +807,7 @@ function renderCrewList(){
       </button>`;
   let html = '';
   if (home.length) html += home.map(item).join('');
-  if (rest.length) html += (home.length ? `<p class="hint" style="text-align:left;margin:14px 0 6px;">แผนกอื่น</p>` : '') + rest.map(item).join('');
+  for (const dept of otherDepts) html += `<p class="hint" style="text-align:left;margin:14px 0 6px;">มาช่วย · ${esc(deptName(dept,tab)||dept||'ไม่ระบุแผนก')}</p>` + rest.filter(r=>(r.department||'')===dept).map(item).join('');
   if (!html) html = `<div class="empty-roster-inline">${q ? 'ไม่พบชื่อที่ค้นหา' : 'ไม่มีรายชื่อใน'+esc(WH_PLAIN[tab]||tab)}</div>`;
   box.innerHTML = html;
   flushScreenMotion('screen-step3');
@@ -1213,7 +1215,7 @@ async function saveJob(){
   if (crew.length===0){ hint.textContent='แตะเลือกคนอย่างน้อย 1 คนก่อน'; return; }
   const task = taskById(oTaskVal);
   if (!task){ hint.textContent='เลือกชนิดงานก่อน'; return; }
-  const crewMembers = crew.map(id => roster.find(r=>String(r.id)===String(id))).filter(isCrewEligible);
+  const crewMembers = crew.map(id => crewRoster.find(r=>String(r.id)===String(id))).filter(isCrewEligible);
   if (crewMembers.length===0){ hint.textContent='ไม่พบรายชื่อที่เลือก ลองใหม่'; return; }
   const date = document.getElementById('d-date').value;
   const start = document.getElementById('d-start').value;
@@ -1695,21 +1697,24 @@ async function refreshRoster(){
   try{
     const [empRes, rpcRes] = await Promise.all([
       sb.from('employees').select('*').eq('active', true).order('name'),
-      sb.rpc('crew_eligible_employee_ids')
+      sb.rpc('crew_eligible_employees')
     ]);
     if (empRes.error) throw empRes.error;
     roster = empRes.data || [];
     if (rpcRes.error || !Array.isArray(rpcRes.data)){
+      crewRoster = [];
       crewEligibleIds = null;
       crewEligibleError = (rpcRes.error && rpcRes.error.message) || 'ไม่พบฟังก์ชันตรวจสอบสิทธิ์ผู้ทำงาน';
       crew = [];
       return false;
     }
-    crewEligibleIds = new Set(rpcRes.data.map(String));
+    crewRoster = rpcRes.data;
+    crewEligibleIds = new Set(rpcRes.data.map(r=>String(r.id)));
     crewEligibleError = null;
     crew = crew.filter(id => crewEligibleIds.has(String(id)));
     return true;
   }catch(e){
+    crewRoster = [];
     crewEligibleIds = null;
     crewEligibleError = (e && e.message) || 'โหลดรายชื่อผู้ทำงานไม่สำเร็จ';
     return false; /* leave roster as-is, RLS/network error */

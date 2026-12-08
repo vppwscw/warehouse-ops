@@ -3637,8 +3637,9 @@ function renderRecordCrewChoices(){
   const byName=(a,b)=>String(a.name).localeCompare(String(b.name),'th');
   const home=REC.people.filter(p=>inTab(p)&&isHome(p)&&match(p)).sort(byName);
   const rest=REC.people.filter(p=>inTab(p)&&!isHome(p)&&match(p)).sort(byName);
+  const otherDepts=[...new Set(rest.map(p=>p.department||''))].sort((a,b)=>String(a).localeCompare(String(b),'th'));
   const item=p=>`<label class="record-crew-person"><input type="checkbox" data-rec-person="${esc(p.id)}" ${REC.crew.has(String(p.id))?'checked':''}><span><b>${esc(p.name)}</b><small>${esc(p.department||'')} · ${(()=>{const n=(jobs||[]).filter(j=>j.task_id===REC.task?.id&&(j.crew||[]).includes(p.name)).length;return n?`ทำงานนี้ ${n} ครั้ง`:'ยังไม่เคยทำงานนี้';})()}</small></span></label>`;
-  box.innerHTML=(home.length?home.map(item).join(''):'')+(rest.length?(home.length?'<p class="record-crew-other">แผนกอื่น</p>':'')+rest.map(item).join(''):'')||`<p class="record-empty">${q?'ไม่พบชื่อที่ค้นหา':`ไม่มีรายชื่อใน${esc(WH_PLAIN[tab]||tab)}`}</p>`;
+  box.innerHTML=(home.length?home.map(item).join(''):'')+otherDepts.map(dept=>`<p class="record-crew-other">มาช่วย · ${esc(deptName(dept,tab)||dept||'ไม่ระบุแผนก')}</p>${rest.filter(p=>(p.department||'')===dept).map(item).join('')}`).join('')||`<p class="record-empty">${q?'ไม่พบชื่อที่ค้นหา':`ไม่มีรายชื่อใน${esc(WH_PLAIN[tab]||tab)}`}</p>`;
   if(search)search.closest('.record-field').before(tabs);
 }
 function showRecordWizard(step){
@@ -3661,9 +3662,9 @@ function showRecordWizard(step){
 }
 async function loadRecordCrew(){
   REC.eligible='loading'; showRecordWizard(4);
-  const [emp,rpc]=await Promise.all([sb.from('employees').select('*').eq('active',true).order('name'),sb.rpc('crew_eligible_employee_ids')]);
-  if(emp.error||rpc.error||!Array.isArray(rpc.data)){REC.eligible=(rpc.error&&rpc.error.message)||(emp.error&&emp.error.message)||'ตรวจสอบสิทธิ์ผู้ทำงานไม่สำเร็จ กรุณาลองใหม่';REC.people=[];}
-  else {const ids=new Set(rpc.data.map(String));REC.people=(emp.data||[]).filter(p=>ids.has(String(p.id)));REC.crew=new Set([...REC.crew].filter(id=>ids.has(String(id))));REC.eligible='ok';}
+  const rpc=await sb.rpc('crew_eligible_employees');
+  if(rpc.error||!Array.isArray(rpc.data)){REC.eligible=(rpc.error&&rpc.error.message)||'ตรวจสอบสิทธิ์ผู้ทำงานไม่สำเร็จ กรุณาลองใหม่';REC.people=[];}
+  else {const ids=new Set(rpc.data.map(p=>String(p.id)));REC.people=rpc.data;REC.crew=new Set([...REC.crew].filter(id=>ids.has(String(id))));REC.eligible='ok';}
   showRecordWizard(4);
 }
 function recordWizardEvents(){

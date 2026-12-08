@@ -642,7 +642,7 @@ function goView(id){
   if (id==='users') Promise.all([refreshUsers(), refreshScopes()]).then(renderUsersTable);
   if (id==='tasks') refreshTasksAdmin().then(render);
   if (id==='employees'){ allJobsStale = true; refreshEmployeesAll().then(render); }
-  if (id==='record') { dateRange='today'; refreshRecordCrew(); renderRecordPage(); }
+  if (id==='record') { dateRange='today'; renderRecordPage(); }
   render();
 }
 

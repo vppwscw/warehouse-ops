@@ -1534,7 +1534,7 @@ document.getElementById('searchBox').addEventListener('input', e=>{ searchTerm=e
 function formatResult(details, task){
   if (!task || !details) return '–';
   if (task.unit==='containers') return `${num(details.containers) || num(details.qty)} ตู้ / ${num(details.vehicles) || (num(details.containers)*(task.vehiclesPerContainer||56))} คัน`;
-  let s = `${num(details.qty)} ${task.unit==='custom' ? task.unitLabel : unitShort(task.unit)}`;
+  let s = `${num(details.qty)} ${details.unitLabel || (task.unit==='custom' ? task.unitLabel : unitShort(task.unit))}`;
   if (task.hasIssue && details.hasIssue) s += ` · มีปัญหา ${num(details.issueCount)} คัน`;
   return s;
 }

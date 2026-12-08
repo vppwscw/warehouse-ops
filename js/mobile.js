@@ -356,8 +356,6 @@ async function afterLogin(user){
   await loadDepartments();
   hideLogin();
   refreshRoleBadge();
-  const erpBtn = document.getElementById('erpBtn');
-  if (erpBtn) erpBtn.hidden = !allowedApps(profile).includes('erp');
   buildNav();
   await loadTasksFromDb();
   wireRealtime();
@@ -369,8 +367,6 @@ async function logout(){
   try { sessionStorage.removeItem('gw-app'); } catch (e) {}  // next person gets device routing again
   try { await sb.auth.signOut(); } catch (e) {}
   profile = null; currentUser = null;
-  const erpBtn = document.getElementById('erpBtn');
-  if (erpBtn) erpBtn.hidden = true;
   jobs = []; roster = [];
   crewEligibleIds = null; crewEligibleError = null;
   dropRealtime();
@@ -378,12 +374,6 @@ async function logout(){
   goLogin();
 }
 document.getElementById('logoutBtn').addEventListener('click', ()=> logout());
-
-const _erpBtn = document.getElementById('erpBtn');
-if (_erpBtn){
-  _erpBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg><span>กลับหน้าคอม</span>';
-  _erpBtn.addEventListener('click', ()=>{ if (window.gwSwitchTo) window.gwSwitchTo('erp'); });
-}
 
 document.getElementById('changePwBtn').innerHTML = ICONS.key;
 

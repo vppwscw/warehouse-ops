@@ -58,7 +58,7 @@ button,input,select{font-family:inherit;}
 
 .topbar{position:sticky;top:0;z-index:30;background:var(--night);background-image:var(--grid-deco);color:var(--on-dark);padding:calc(14px + env(safe-area-inset-top)) 20px 22px;border-radius:0 0 24px 24px;display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;overflow:hidden;}
 .topbar::after{content:"";position:absolute;top:0;left:50%;width:48px;height:4px;margin-left:-24px;background:var(--signal);border-radius:0 0 4px 4px;}
-.back-btn,.tb-brand,.role-badge,.erp-btn,.topbar .icon-btn,.live-pill{order:1;margin-bottom:14px;}
+.back-btn,.tb-brand,.role-badge,.topbar .icon-btn,.live-pill{order:1;margin-bottom:14px;}
 .back-btn{background:rgba(255,255,255,.1);border:none;color:var(--on-dark);display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;padding:0;cursor:pointer;flex:none;}
 .back-btn[hidden]{display:none;}
 .back-btn:not([hidden]) + .tb-brand .tb-logo{display:none;}
@@ -67,10 +67,6 @@ button,input,select{font-family:inherit;}
 .topbar-title{order:3;font-family:'IBM Plex Sans Thai',sans-serif;font-weight:700;font-size:24px;line-height:1.35;color:var(--on-dark);flex:0 0 100%;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .topbar .icon-btn{width:36px;height:36px;padding:0;align-items:center;justify-content:center;border-radius:50%;background:rgba(255,255,255,.12);color:var(--on-dark);}
 .topbar .icon-btn:hover{color:var(--on-dark);background:rgba(255,255,255,.2);}
-.erp-btn{height:32px;padding:0 10px;border:none;border-radius:999px;background:#f5b301;color:#1a1a1a;font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:4px;cursor:pointer;flex:none;white-space:nowrap;}
-.erp-btn:hover{background:#ffc933;}
-.erp-btn[hidden]{display:none;}
-.erp-btn svg{width:14px;height:14px;flex:none;}
 .step-info{display:none;}
 .step-info.on{display:contents;}
 .step-label{order:2;flex:0 0 100%;font-size:12px;font-weight:600;color:var(--signal);margin-bottom:2px;}

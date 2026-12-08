@@ -3,7 +3,7 @@
 // - Same-origin static files (css/js/assets): served from cache, refreshed in the background.
 // - Anything cross-origin (Supabase API, CDN, fonts) is never touched here.
 // Bump VERSION to drop old caches after a big change.
-const VERSION = 'v12';
+const VERSION = 'v13';
 const CACHE = 'skill-matrix-' + VERSION;
 const PRECACHE = [
   './auth/login',

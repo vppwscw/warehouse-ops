@@ -480,6 +480,48 @@ function canSeeProductivity(){
   return hasWarehouseA && (role==='ASSISTANT' || (role==='SUPERVISOR' && lvOf(profile)>=3));
 }
 
+// Sidebar topic groups (2026-12-09). Each group lists NAV ids in display order;
+// a group renders only the items that passed their own permission check, and
+// a group with no visible items is dropped. Bottom bar (phones) stays flat.
+const NAV_RECORD = {id:'record', label:'บันทึกงาน', icon:'bolt'};
+const NAV_GROUPS = [
+  {id:'overview',     label:'ภาพรวม',                    short:'ภาพรวม', ids:['dashboard']},
+  {id:'productivity', label:'Productivity SCW · คลัง A', short:'SCW',    ids:['productivity']},
+  {id:'work',         label:'งานคลัง',                    short:'งาน',    ids:['details','record','tasks']},
+  {id:'people',       label:'พนักงาน & สกิล',             short:'คน',     ids:['employees','skillmatrix']},
+  {id:'system',       label:'ผู้ดูแลระบบ',                short:'ระบบ',   ids:['activitylog']},
+];
+const NAV_GROUPS_KEY = 'wo.navGroups';
+function navGroupsFor(items){
+  const byId = new Map(items.map(n=>[n.id, n]));
+  return NAV_GROUPS.map(g=>({...g, items:g.ids.map(id=>byId.get(id)).filter(Boolean)})).filter(g=>g.items.length);
+}
+function loadNavCollapsed(){
+  try{ const v = JSON.parse(localStorage.getItem(NAV_GROUPS_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+  catch(e){ return {}; }
+}
+function saveNavCollapsed(map){ try{ localStorage.setItem(NAV_GROUPS_KEY, JSON.stringify(map)); }catch(e){} }
+// opens the group that holds view `id`; returns true when something changed
+function openNavGroupFor(id, map){
+  const g = NAV_GROUPS.find(x=>x.ids.includes(id));
+  if (!g || !map[g.id]) return false;
+  delete map[g.id]; return true;
+}
+function setNavGroupShut(groupId, shut){
+  const box = document.querySelector(`[data-nav-group-box="${groupId}"]`); if (!box) return;
+  const head = box.querySelector('.ng-head'), list = box.querySelector('.ng-items');
+  box.classList.toggle('shut', shut); list.hidden = shut; head.setAttribute('aria-expanded', String(!shut));
+  const g = NAV_GROUPS.find(x=>x.id===groupId);
+  const names = [...list.querySelectorAll('.navbtn')].map(b=>b.dataset.tip).join(', ');
+  if (g) head.dataset.tip = `${g.label}: ${names} · ${shut ? 'คลิกเพื่อขยาย' : 'คลิกเพื่อหุบ'}`;
+}
+function toggleNavGroup(groupId){
+  const map = loadNavCollapsed();
+  const shut = !map[groupId];
+  if (shut) map[groupId] = true; else delete map[groupId];
+  saveNavCollapsed(map); setNavGroupShut(groupId, shut);
+}
+
 // adminOnly items (ตำแหน่ง & LV) only show for ADMIN — rebuilt on login/logout
 function renderNav(){
   const items = NAV.filter(n => (!n.adminOnly || isUserAdminFull()) && (!n.productivityOnly || canSeeProductivity()));
@@ -489,13 +531,26 @@ function renderNav(){
   document.getElementById('gearBtn').hidden = !adm;
   document.getElementById('mobUsersBtn').hidden = !adm;
   document.getElementById('exportCsvBtn').hidden = !adm;
-  document.getElementById('navList').innerHTML = items.map(n=>`
-  <button type="button" class="navbtn" data-view="${n.id}" data-tip="${n.label}" aria-current="${n.id===activeView}">
-    <span class="nav-ic">${ICONS[n.icon]}</span><span class="nav-tx">${n.label}</span>
-  </button>`).join('') + (showRec ? `
-  <button type="button" class="navbtn" data-view="record" data-tip="บันทึกงาน" aria-label="บันทึกงาน">
-    <span class="nav-ic">${ICONS.bolt}</span><span class="nav-tx">บันทึกงาน</span>
-  </button>` : '');
+  const navItems = showRec ? [...items, NAV_RECORD] : items;
+  const groups = navGroupsFor(navItems);
+  const collapsed = loadNavCollapsed();
+  if (openNavGroupFor(activeView, collapsed)) saveNavCollapsed(collapsed);
+  document.getElementById('navList').innerHTML = groups.map(g=>{
+    const shut = !!collapsed[g.id];
+    const names = g.items.map(n=>n.label).join(', ');
+    const tip = `${g.label}: ${names} · ${shut ? 'คลิกเพื่อขยาย' : 'คลิกเพื่อหุบ'}`;
+    return `
+  <div class="nav-group${shut ? ' shut' : ''}" data-nav-group-box="${g.id}">
+    <button type="button" class="ng-head" data-nav-group="${g.id}" data-tip="${esc(tip)}" aria-expanded="${!shut}" aria-controls="ng-${g.id}" aria-label="${esc(g.label)}">
+      <span class="ng-short">${esc(g.short)}</span><span class="ng-tx">${esc(g.label)}</span><span class="ng-chev">${ICONS.chevron}</span>
+    </button>
+    <div class="ng-items" id="ng-${g.id}"${shut ? ' hidden' : ''}>${g.items.map(n=>`
+      <button type="button" class="navbtn" data-view="${n.id}" data-tip="${esc(n.label)}" aria-label="${esc(n.label)}" aria-current="${n.id===activeView}">
+        <span class="nav-ic">${ICONS[n.icon]}</span><span class="nav-tx">${esc(n.label)}</span>
+      </button>`).join('')}
+    </div>
+  </div>`;
+  }).join('');
   document.getElementById('botNav').innerHTML = items.map(n=>`
   <button type="button" class="botbtn" data-view="${n.id}" aria-current="${n.id===activeView}">
     ${ICONS[n.icon]}<span>${n.short}</span>
@@ -663,6 +718,8 @@ function goView(id){
   activeView = id;
   syncFilterbar();
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-current', b.dataset.view===id));
+  { const m = loadNavCollapsed(); const g = NAV_GROUPS.find(x=>x.ids.includes(id));
+    if (openNavGroupFor(id, m)){ saveNavCollapsed(m); if (g) setNavGroupShut(g.id, false); } }
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+id).classList.add('active');
   const n = ALL_NAV.find(x=>x.id===id) || NAV[0];
@@ -748,6 +805,9 @@ document.addEventListener('click', e=>{
     if (window.gwSwitchTo) window.gwSwitchTo(appSwitchBtn.dataset.appSwitch);
     return;
   }
+
+  const navGroupBtn = e.target.closest('[data-nav-group]');
+  if (navGroupBtn){ toggleNavGroup(navGroupBtn.dataset.navGroup); return; }
 
   const navBtn = e.target.closest('[data-view]');
   if (navBtn){ goView(navBtn.dataset.view); return; }

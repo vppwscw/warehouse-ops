@@ -31,7 +31,7 @@ assert.equal(grant('a6', 'SUPERVISOR', 2, ['A']), false, 'below LV3 denied');
 assert.match(adminJs, /label:'Productivity SCW · คลัง A'/);
 assert.match(adminJs, /scopes\.some\(s=>s\.profile_id===uid && String\(s\.warehouse\)\.toUpperCase\(\)==='A'\)/);
 assert.match(html, /aria-label="Productivity SCW · คลัง A"/);
-assert.match(html, /js\/admin\.js\?v=123/);
+assert.match(html, /js\/admin\.js\?v=124/);
 assert.match(afterLogin, /await refreshAll\(validView \? hashed\.view : 'dashboard'\);/);
 assert.doesNotMatch(afterLogin, /goView\(validView/,
   'the deep link is not routed before staff_scope finishes loading');

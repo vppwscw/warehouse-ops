@@ -457,6 +457,7 @@ async function loadTasksFromDb(){
 // Primary nav — shown in the sidebar (desktop / tablet rail) and the mobile
 // bottom tab bar. `short` is the bottom-bar label.
 const NAV = [
+  {id:'productivity', label:'Productivity', short:'Productivity', icon:'dash', title:'Productivity', sub:'Productivity performance', productivityOnly:true},
   {id:'dashboard',  label:'ภาพรวม',      short:'ภาพรวม', icon:'dash',  title:'ภาพรวม', sub:'สรุปผลงานคลังสินค้าตามช่วงเวลาที่เลือก'},
   {id:'details',    label:'งานทั้งหมด',   short:'งาน',    icon:'list',  title:'งานทั้งหมด', sub:'รายการงานทุกชิ้นตามตัวกรองที่เลือก'},
   {id:'tasks',      label:'ชนิดงาน',      short:'ชนิด',   icon:'box',   title:'ชนิดงาน', sub:'ชนิดงานทั้งหมดของแต่ละฝั่ง — ปิดใช้งานหรือลบถาวรได้'},
@@ -471,10 +472,15 @@ const SECONDARY = [
 const ALL_NAV = [...NAV, ...SECONDARY];
 
 const canSwitchToRecord = () => !!profile && isAdminP(profile) || (!!profile && lvOf(profile) >= 3);
+function canSeeProductivity(){
+  if (!profile) return false;
+  const role=String(profile.role||'').toUpperCase();
+  return isAdminP(profile) || role==='ASSISTANT' || (role==='SUPERVISOR' && lvOf(profile)>=3);
+}
 
 // adminOnly items (ตำแหน่ง & LV) only show for ADMIN — rebuilt on login/logout
 function renderNav(){
-  const items = NAV.filter(n => !n.adminOnly || isUserAdminFull());
+  const items = NAV.filter(n => (!n.adminOnly || isUserAdminFull()) && (!n.productivityOnly || canSeeProductivity()));
   // non-admin sees only โปรไฟล์ของฉัน + ออกจากระบบ in the account menu
   const adm = canManageUsers();
   const showRec = canSwitchToRecord();
@@ -549,6 +555,7 @@ document.getElementById('logoutBtn').innerHTML    = ICONS.logout   + '<span clas
 
 // which filter controls make sense on each view (others are hidden)
 const VIEW_FILTERS = {
+  productivity: [],
   dashboard: ['range','wh','dept','search'],
   details:   ['range','wh','dept'],   // this view has its own search box in the table toolbar
   queue:     ['wh','dept','search'],
@@ -646,6 +653,7 @@ function applyCustomRange(){
 
 function goView(id){
   if (id === 'queue') id = 'dashboard';   // approval queue removed 2026-11-24
+  if (id === 'productivity' && !canSeeProductivity()) id = 'dashboard';
   if (id === 'record' && !canSwitchToRecord()) return;
   if (id === 'users' && !canManageUsers()){ openProfileModal(); return; }
   if (id === 'activitylog' && !isUserAdminFull()) id = 'dashboard';
@@ -664,6 +672,7 @@ function goView(id){
   if (id==='tasks') refreshTasksAdmin().then(render);
   if (id==='employees'){ allJobsStale = true; refreshEmployeesAll().then(render); }
   if (id==='record') { searchTerm=''; const si=document.getElementById('searchInput'); if(si)si.value=''; renderRecordPage(); }
+  if (id==='productivity' && window.Productivity) window.Productivity.mount(sb, profile, canSeeProductivity());
   render();
 }
 

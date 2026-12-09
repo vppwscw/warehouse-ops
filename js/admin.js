@@ -433,8 +433,7 @@ async function afterLogin(user){
   if (hashed.dept)  deptFilter = hashed.dept;
   if (hashed.range) dateRange  = hashed.range;
   const validView = hashed.view && Object.prototype.hasOwnProperty.call(VIEW_FILTERS, hashed.view);
-  goView(validView ? hashed.view : 'dashboard');
-  await refreshAll();
+  await refreshAll(validView ? hashed.view : 'dashboard');
 }
 
 // ---------- tasks from DB (fallback to hardcoded) ----------
@@ -457,7 +456,7 @@ async function loadTasksFromDb(){
 // Primary nav — shown in the sidebar (desktop / tablet rail) and the mobile
 // bottom tab bar. `short` is the bottom-bar label.
 const NAV = [
-  {id:'productivity', label:'Productivity', short:'Productivity', icon:'dash', title:'Productivity', sub:'Productivity performance', productivityOnly:true},
+  {id:'productivity', label:'Productivity SCW · คลัง A', short:'Productivity SCW', icon:'dash', title:'Productivity SCW · คลัง A', sub:'Productivity SCW · คลัง A', productivityOnly:true},
   {id:'dashboard',  label:'ภาพรวม',      short:'ภาพรวม', icon:'dash',  title:'ภาพรวม', sub:'สรุปผลงานคลังสินค้าตามช่วงเวลาที่เลือก'},
   {id:'details',    label:'งานทั้งหมด',   short:'งาน',    icon:'list',  title:'งานทั้งหมด', sub:'รายการงานทุกชิ้นตามตัวกรองที่เลือก'},
   {id:'tasks',      label:'ชนิดงาน',      short:'ชนิด',   icon:'box',   title:'ชนิดงาน', sub:'ชนิดงานทั้งหมดของแต่ละฝั่ง — ปิดใช้งานหรือลบถาวรได้'},
@@ -475,7 +474,10 @@ const canSwitchToRecord = () => !!profile && isAdminP(profile) || (!!profile && 
 function canSeeProductivity(){
   if (!profile) return false;
   const role=String(profile.role||'').toUpperCase();
-  return isAdminP(profile) || role==='ASSISTANT' || (role==='SUPERVISOR' && lvOf(profile)>=3);
+  if (isAdminP(profile)) return true;
+  const uid=currentUser && currentUser.id;
+  const hasWarehouseA=!!uid && scopes.some(s=>s.profile_id===uid && String(s.warehouse).toUpperCase()==='A');
+  return hasWarehouseA && (role==='ASSISTANT' || (role==='SUPERVISOR' && lvOf(profile)>=3));
 }
 
 // adminOnly items (ตำแหน่ง & LV) only show for ADMIN — rebuilt on login/logout
@@ -3952,13 +3954,21 @@ async function refreshScopes(){
     if (error) throw error;
     scopes = data || [];
     return true;
-  }catch(e){ toast('โหลดสิทธิ์แผนกไม่สำเร็จ: ' + mapDbError(e)); return false; }
+  }catch(e){ scopes = []; toast('โหลดสิทธิ์แผนกไม่สำเร็จ: ' + mapDbError(e)); return false; }
 }
-async function refreshAll(){
+async function refreshAll(initialView=null){
   document.getElementById('syncText').textContent = 'กำลังโหลดข้อมูล...';
   loadError = null;
   if (firstLoad) render();                        // paints the skeleton
-  const [jobsRes] = await Promise.allSettled([refreshJobs(), refreshRoster(), refreshUsers(), refreshScopes(), refreshEmployeesAll(), refreshTasksAdmin()]);
+  const [jobsRes, , , scopeRes] = await Promise.allSettled([refreshJobs(), refreshRoster(), refreshUsers(), refreshScopes(), refreshEmployeesAll(), refreshTasksAdmin()]);
+  // Scope-backed menu visibility and hash routing must wait until staff_scope is available.
+  renderNav();
+  if (initialView){
+    const scopeLoaded = scopeRes.status === 'fulfilled' && scopeRes.value === true;
+    const canOpenProductivity = initialView === 'productivity' &&
+      (isAdminP(profile) || (scopeLoaded && canSeeProductivity()));
+    goView(initialView === 'productivity' && !canOpenProductivity ? 'dashboard' : initialView);
+  }
   if (jobsRes.status === 'rejected'){
     loadError = mapDbError(jobsRes.reason);
     document.getElementById('syncText').textContent = 'โหลดข้อมูลไม่สำเร็จ';

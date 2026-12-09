@@ -6,6 +6,12 @@ const root = path.resolve(__dirname, '..');
 const adminJs = fs.readFileSync(path.join(root, 'js/admin.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'erp.html'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'sql/2026-12-09-productivity-scw-wh-a.sql'), 'utf8');
+const afterLoginStart = adminJs.indexOf('async function afterLogin(');
+const afterLoginEnd = adminJs.indexOf('// ---------- tasks from DB', afterLoginStart);
+const afterLogin = adminJs.slice(afterLoginStart, afterLoginEnd);
+const refreshAllStart = adminJs.indexOf('async function refreshAll(');
+const refreshAllEnd = adminJs.indexOf('function wireRealtime()', refreshAllStart);
+const refreshAll = adminJs.slice(refreshAllStart, refreshAllEnd);
 
 const match = adminJs.match(/function canSeeProductivity\(\)\s*\{[\s\S]*?\n\}/);
 assert.ok(match, 'canSeeProductivity function found');
@@ -25,7 +31,18 @@ assert.equal(grant('a6', 'SUPERVISOR', 2, ['A']), false, 'below LV3 denied');
 assert.match(adminJs, /label:'Productivity SCW · คลัง A'/);
 assert.match(adminJs, /scopes\.some\(s=>s\.profile_id===uid && String\(s\.warehouse\)\.toUpperCase\(\)==='A'\)/);
 assert.match(html, /aria-label="Productivity SCW · คลัง A"/);
-assert.match(html, /js\/admin\.js\?v=122/);
+assert.match(html, /js\/admin\.js\?v=123/);
+assert.match(afterLogin, /await refreshAll\(validView \? hashed\.view : 'dashboard'\);/);
+assert.doesNotMatch(afterLogin, /goView\(validView/,
+  'the deep link is not routed before staff_scope finishes loading');
+const scopeWait = refreshAll.indexOf('await Promise.allSettled(');
+const navRender = refreshAll.indexOf('renderNav();');
+const deferredRoute = refreshAll.indexOf('goView(initialView');
+const jobsFailure = refreshAll.indexOf("if (jobsRes.status === 'rejected')");
+assert.ok(scopeWait >= 0 && scopeWait < navRender, 'scope load completes before nav refresh');
+assert.ok(navRender < deferredRoute && deferredRoute < jobsFailure,
+  'requested page is restored after scope load and before error return');
+assert.match(refreshAll, /scopeRes\.status === 'fulfilled' && scopeRes\.value === true/);
 assert.match(migration, /p\.role = 'ADMIN'/);
 assert.match(migration, /p\.role = 'ASSISTANT'[\s\S]*?s\.warehouse = 'A'/);
 assert.match(migration, /public\.my_lv\(\) >= 3[\s\S]*?s\.warehouse = 'A'/);

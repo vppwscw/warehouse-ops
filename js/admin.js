@@ -433,8 +433,7 @@ async function afterLogin(user){
   if (hashed.dept)  deptFilter = hashed.dept;
   if (hashed.range) dateRange  = hashed.range;
   const validView = hashed.view && Object.prototype.hasOwnProperty.call(VIEW_FILTERS, hashed.view);
-  goView(validView ? hashed.view : 'dashboard');
-  await refreshAll();
+  await refreshAll(validView ? hashed.view : 'dashboard');
 }
 
 // ---------- tasks from DB (fallback to hardcoded) ----------
@@ -3955,13 +3954,21 @@ async function refreshScopes(){
     if (error) throw error;
     scopes = data || [];
     return true;
-  }catch(e){ toast('โหลดสิทธิ์แผนกไม่สำเร็จ: ' + mapDbError(e)); return false; }
+  }catch(e){ scopes = []; toast('โหลดสิทธิ์แผนกไม่สำเร็จ: ' + mapDbError(e)); return false; }
 }
-async function refreshAll(){
+async function refreshAll(initialView=null){
   document.getElementById('syncText').textContent = 'กำลังโหลดข้อมูล...';
   loadError = null;
   if (firstLoad) render();                        // paints the skeleton
-  const [jobsRes] = await Promise.allSettled([refreshJobs(), refreshRoster(), refreshUsers(), refreshScopes(), refreshEmployeesAll(), refreshTasksAdmin()]);
+  const [jobsRes, , , scopeRes] = await Promise.allSettled([refreshJobs(), refreshRoster(), refreshUsers(), refreshScopes(), refreshEmployeesAll(), refreshTasksAdmin()]);
+  // Scope-backed menu visibility and hash routing must wait until staff_scope is available.
+  renderNav();
+  if (initialView){
+    const scopeLoaded = scopeRes.status === 'fulfilled' && scopeRes.value === true;
+    const canOpenProductivity = initialView === 'productivity' &&
+      (isAdminP(profile) || (scopeLoaded && canSeeProductivity()));
+    goView(initialView === 'productivity' && !canOpenProductivity ? 'dashboard' : initialView);
+  }
   if (jobsRes.status === 'rejected'){
     loadError = mapDbError(jobsRes.reason);
     document.getElementById('syncText').textContent = 'โหลดข้อมูลไม่สำเร็จ';

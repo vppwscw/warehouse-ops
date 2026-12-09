@@ -119,17 +119,17 @@
     </section>
     <section class="view" id="view-productivity" aria-label="Productivity SCW · คลัง A">
       <div class="prod-toolbar">
-        <div class="prod-date"><label>à¸ˆà¸²à¸ <input id="prodFrom" type="date"></label><label>à¸–à¸¶à¸‡ <input id="prodTo" type="date"></label></div>
-        <div class="prod-presets" role="group" aria-label="à¸Šà¹ˆà¸§à¸‡à¸§à¸±à¸™à¸—à¸µà¹ˆ">
-          <button type="button" data-prod-range="month">à¹€à¸”à¸·à¸­à¸™à¸™à¸µà¹‰</button><button type="button" data-prod-range="7d">7 à¸§à¸±à¸™</button><button type="button" data-prod-range="lastmonth">à¹€à¸”à¸·à¸­à¸™à¸à¹ˆà¸­à¸™</button>
+        <div class="prod-date"><label>จาก <input id="prodFrom" type="date"></label><label>ถึง <input id="prodTo" type="date"></label></div>
+        <div class="prod-presets" role="group" aria-label="ช่วงวันที่">
+          <button type="button" data-prod-range="month">เดือนนี้</button><button type="button" data-prod-range="7d">7 วัน</button><button type="button" data-prod-range="lastmonth">เดือนก่อน</button>
         </div>
-        <span class="prod-toolbar-spacer"></span><span id="prodFresh" class="prod-fresh">à¸£à¸­à¸‚à¹‰à¸­à¸¡à¸¹à¸¥</span>
-        <button type="button" id="prodRefresh" class="btn-sm primary">â†» à¸£à¸µà¹€à¸Ÿà¸£à¸Š</button>
+        <span class="prod-toolbar-spacer"></span><span id="prodFresh" class="prod-fresh">รอข้อมูล</span>
+        <button type="button" id="prodRefresh" class="btn-sm primary">↻ รีเฟรช</button>
       </div>
       <div id="prodState" class="prod-state" role="status" aria-live="polite"></div>
       <div id="prodContent" class="prod-content" hidden>
         <div class="prod-cards" id="prodCards"></div>
-        <section class="card prod-panel"><h2>à¸£à¸²à¸¢à¹€à¸”à¸·à¸­à¸™ <span class="prod-beta">beta</span></h2><p class="prod-muted">à¸ªà¸¹à¸•à¸£à¸„à¸­à¸¥à¸±à¸¡à¸™à¹Œà¸à¸£à¸²à¸Ÿà¸¢à¸±à¸‡à¹„à¸¡à¹ˆà¸¢à¸·à¸™à¸¢à¸±à¸™ à¹à¸ªà¸”à¸‡à¹€à¸›à¹‡à¸™à¸„à¹ˆà¸²à¸—à¸”à¸¥à¸­à¸‡</p><div id="prodChart"></div></section>
+        <section class="card prod-panel"><h2>รายเดือน <span class="prod-beta">beta</span></h2><p class="prod-muted">สูตรคอลัมน์กราฟยังไม่ยืนยัน แสดงเป็นค่าทดลอง</p><div id="prodChart"></div></section>
         <section class="card prod-panel"><div class="prod-tabs" role="tablist" aria-label="Productivity detail"><button type="button" class="active" data-prod-tab="wms">Receive WMS</button><button type="button" data-prod-tab="wha">Receive WH-A</button><button type="button" data-prod-tab="location">Location</button><button type="button" data-prod-tab="top10">Top 10 Receive</button></div><div id="prodTable" class="prod-table-wrap"></div></section>
       </div>
     </section>

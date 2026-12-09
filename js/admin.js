@@ -457,7 +457,7 @@ async function loadTasksFromDb(){
 // Primary nav — shown in the sidebar (desktop / tablet rail) and the mobile
 // bottom tab bar. `short` is the bottom-bar label.
 const NAV = [
-  {id:'productivity', label:'Productivity', short:'Productivity', icon:'dash', title:'Productivity', sub:'Productivity performance', productivityOnly:true},
+  {id:'productivity', label:'Productivity SCW · คลัง A', short:'Productivity SCW', icon:'dash', title:'Productivity SCW · คลัง A', sub:'Productivity SCW · คลัง A', productivityOnly:true},
   {id:'dashboard',  label:'ภาพรวม',      short:'ภาพรวม', icon:'dash',  title:'ภาพรวม', sub:'สรุปผลงานคลังสินค้าตามช่วงเวลาที่เลือก'},
   {id:'details',    label:'งานทั้งหมด',   short:'งาน',    icon:'list',  title:'งานทั้งหมด', sub:'รายการงานทุกชิ้นตามตัวกรองที่เลือก'},
   {id:'tasks',      label:'ชนิดงาน',      short:'ชนิด',   icon:'box',   title:'ชนิดงาน', sub:'ชนิดงานทั้งหมดของแต่ละฝั่ง — ปิดใช้งานหรือลบถาวรได้'},
@@ -475,7 +475,10 @@ const canSwitchToRecord = () => !!profile && isAdminP(profile) || (!!profile && 
 function canSeeProductivity(){
   if (!profile) return false;
   const role=String(profile.role||'').toUpperCase();
-  return isAdminP(profile) || role==='ASSISTANT' || (role==='SUPERVISOR' && lvOf(profile)>=3);
+  if (isAdminP(profile)) return true;
+  const uid=currentUser && currentUser.id;
+  const hasWarehouseA=!!uid && scopes.some(s=>s.profile_id===uid && String(s.warehouse).toUpperCase()==='A');
+  return hasWarehouseA && (role==='ASSISTANT' || (role==='SUPERVISOR' && lvOf(profile)>=3));
 }
 
 // adminOnly items (ตำแหน่ง & LV) only show for ADMIN — rebuilt on login/logout

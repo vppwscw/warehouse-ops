@@ -19,4 +19,62 @@ assert.deepEqual(p.aggregateLocation([{location:'A-01',units:2},{location:'A-01'
   {location:'A-01',units:6},{location:'PDI',units:1}
 ]);
 assert.equal(p.esc('<img src=x onerror=alert(1)>'),'&lt;img src=x onerror=alert(1)&gt;');
-console.log('Productivity self-check passed: Bangkok ranges, inclusive bounds, aggregation, rounding, escaping');
+// ---- step 12: topic tab bar + sub-pages ----
+const fs=require('node:fs'),path=require('node:path');
+const root=path.resolve(__dirname,'..');
+const html=fs.readFileSync(path.join(root,'erp.html'),'utf8'),css=fs.readFileSync(path.join(root,'css/productivity.css'),'utf8'),src=fs.readFileSync(path.join(root,'js/productivity.js'),'utf8');
+assert.deepEqual(p.TOPICS.map(t=>t.label),['OVERVIEW','RECEIVE','TRANSPORT','QC & RETURN','PICK','PUTAWAY','STOCK']);
+const ready=p.TOPICS.flatMap(t=>t.subs.filter(s=>s.ready).map(s=>`${t.id}|${s.id}`)).sort();
+assert.deepEqual(ready,['overview|daily','overview|overall','overview|productivity','pick|daily','putaway|daily','receive|location','receive|top10','receive|wha','receive|wms','stock|remaining','transport|in_wms']);
+assert.deepEqual(Object.keys(p.PAGES).sort(),ready,'every ready sub-page has a renderer and vice versa');
+const XSS='<img src=x onerror=alert(1)>';
+const D={
+  overview:[{work_date:'2026-12-01',inbound_containers:2,inbound_units:100,inbound_hours:3,putaway_units:60,putaway_minutes:120,outbound_units:40,outbound_minutes:90,on_hand:null},
+            {work_date:'2026-12-02',inbound_containers:1,inbound_units:50,inbound_hours:1,putaway_units:30,putaway_minutes:0,outbound_units:0,outbound_minutes:0,on_hand:3421}],
+  receive:[{work_date:'2026-12-01',basis:'wms',containers:2,units:100,hours:3,headcount:null},{work_date:'2026-12-01',basis:'wh_a',containers:2,units:90,hours:4,headcount:3}],
+  location:[{location:XSS,units:5}],
+  top10:[{brand:XSS,model:'M1',quantity:7}],
+  monthly:[{month_start:'2026-12-01',inbound_units:150,putaway_units:90,outbound_units:40}],
+  stock:[{snapshot_date:'2026-12-01',unit_stock:10,deduct_order:1,item_count:2},{snapshot_date:'2026-12-02',unit_stock:12,deduct_order:2,item_count:3}],
+  fresh:[]
+};
+const EMPTY={overview:[],receive:[],location:[],top10:[],monthly:[],stock:[],fresh:[]};
+for(const t of p.TOPICS)for(const s of t.subs){
+  const out=p.renderPage(t.id,s.id,D),empty=p.renderPage(t.id,s.id,EMPTY);
+  assert.ok(!out.includes('<img'),`${t.id}|${s.id} escapes values`);
+  assert.ok(!/NaN|undefined|Infinity/.test(out+empty),`${t.id}|${s.id} no NaN/undefined`);
+  if(!s.ready){assert.match(out,/class="prod-soon"><b>เร็วๆ นี้<\/b>/,`${t.id}|${s.id} coming soon`);assert.equal(out,empty);}
+  else assert.ok(!out.includes('prod-soon'),`${t.id}|${s.id} has content`);
+}
+assert.match(p.renderPage('receive','location',D),/&lt;img src=x/);
+assert.match(p.renderPage('overview','overall',D),/STOCK ON HAND<span class="prod-beta">beta<\/span>[\s\S]*?3,421/);
+assert.match(p.renderPage('overview','overall',EMPTY),/STOCK ON HAND<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">-/);
+assert.match(p.renderPage('pick','daily',D),/Pick : Unit \(NEW PL\)[\s\S]*?>40<small>units/);
+assert.match(p.renderPage('pick','daily',D),/<td>2026-12-02<\/td><td>0<\/td><td>0<\/td><td>-<\/td>/,'zero hours -> dash');
+assert.match(p.renderPage('putaway','daily',D),/Putaway Excl OT[\s\S]*?>90<small>units/);
+assert.match(p.renderPage('putaway','daily',D),/Putaway OT<\/div><div class="prod-kpi-value">-/);
+assert.match(p.renderPage('stock','remaining',D),/Unit stock<\/div><div class="prod-kpi-value">12<small>/,'latest snapshot');
+assert.match(p.renderPage('receive','wha',D),/Headcount<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">3\.0/);
+assert.match(p.renderPage('receive','wms',D),/Headcount<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">-/);
+assert.match(p.renderPage('overview','daily',D),/<td>2026-12-01<\/td><td>100<\/td><td>90<\/td><td>40<\/td><td>60<\/td>/);
+assert.match(p.renderPage('transport','in_wms',D),/Used 8Hrs<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">-/);
+assert.equal(p.renderPage('overview','overall',null),'','no data -> empty body');
+// tab bar: unknown ids fall back, soon pills dashed with Thai tag, selection state
+assert.deepEqual([p.findSub('nope','x').t.id,p.findSub('nope','x').s.id],['overview','overall']);
+assert.equal(p.findSub('pick','zzz').s.id,'daily');
+const bar=p.renderTopicBar('transport','in_wha');
+assert.match(bar.topics,/data-prod-topic="transport" aria-selected="true"/);
+assert.equal((bar.topics.match(/aria-selected="true"/g)||[]).length,1);
+assert.match(bar.subs,/class="prod-sub active soon" data-prod-sub="in_wha" aria-pressed="true">IN · IMPORT WH-A<small>เร็วๆ นี้<\/small>/);
+assert.match(bar.subs,/class="prod-sub" data-prod-sub="in_wms" aria-pressed="false">IN · IMPORT WMS<\/button>/);
+// page wiring + cache + date controls kept + UTF-8 Thai
+assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.match(html,/id="prodBody"/);
+for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
+assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
+assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);
+assert.match(html,/css\/productivity\.css\?v=3/);assert.match(html,/js\/productivity\.js\?v=3/);
+assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
+assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
+assert.match(css,/\.prod-sub\.soon\{/);assert.match(css,/\.prod-soon\{/);
+for(const [n,t] of [['erp.html',html],['productivity.css',css],['productivity.js',src]])assert.ok(!t.includes('\u00e0\u00b8'),`${n} has no mojibake`);
+console.log('Productivity self-check passed: Bangkok ranges, inclusive bounds, aggregation, rounding, escaping, topic tabs + sub-pages');

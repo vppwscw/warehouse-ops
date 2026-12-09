@@ -19,7 +19,7 @@
 <script src="js/sidebar-init.js?v=2"></script>
 <link rel="stylesheet" href="css/admin.css?v=105">
 <link rel="stylesheet" href="css/erp-v10.css?v=2">
-<link rel="stylesheet" href="css/productivity.css?v=2">
+<link rel="stylesheet" href="css/productivity.css?v=3">
 </head>
 <body>
 
@@ -128,9 +128,9 @@
       </div>
       <div id="prodState" class="prod-state" role="status" aria-live="polite"></div>
       <div id="prodContent" class="prod-content" hidden>
-        <div class="prod-cards" id="prodCards"></div>
-        <section class="card prod-panel"><h2>รายเดือน <span class="prod-beta">beta</span></h2><p class="prod-muted">สูตรคอลัมน์กราฟยังไม่ยืนยัน แสดงเป็นค่าทดลอง</p><div id="prodChart"></div></section>
-        <section class="card prod-panel"><div class="prod-tabs" role="tablist" aria-label="Productivity detail"><button type="button" class="active" data-prod-tab="wms">Receive WMS</button><button type="button" data-prod-tab="wha">Receive WH-A</button><button type="button" data-prod-tab="location">Location</button><button type="button" data-prod-tab="top10">Top 10 Receive</button></div><div id="prodTable" class="prod-table-wrap"></div></section>
+        <nav class="prod-topics" id="prodTopics" role="tablist" aria-label="หัวข้อ Productivity"></nav>
+        <div class="prod-subs" id="prodSubs" aria-label="หน้าย่อย"></div>
+        <div class="prod-body" id="prodBody"></div>
       </div>
     </section>
     <section class="view" id="view-record">
@@ -549,7 +549,7 @@
   .record-create button{min-height:40px}
 }
 </style>
-<script src="js/productivity.js?v=2"></script>
+<script src="js/productivity.js?v=3"></script>
 <script src="js/admin.js?v=124"></script>
 </body>
 </html>

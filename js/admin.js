@@ -485,9 +485,9 @@ function canSeeProductivity(){
 // a group with no visible items is dropped. Bottom bar (phones) stays flat.
 const NAV_RECORD = {id:'record', label:'บันทึกงาน', icon:'bolt'};
 const NAV_GROUPS = [
-  {id:'overview',     label:'ภาพรวม',                    short:'ภาพรวม', ids:['dashboard']},
+  // step 15: ภาพรวม + งานคลัง merged into one OPS group that opens as a flyout panel to the right
+  {id:'ops',          label:'OPS',                       short:'OPS',    ids:['dashboard','details','record','tasks'], flyout:true},
   {id:'productivity', label:'Productivity SCW · คลัง A', short:'SCW',    ids:['productivity']},
-  {id:'work',         label:'งานคลัง',                    short:'งาน',    ids:['details','record','tasks']},
   {id:'people',       label:'พนักงาน & สกิล',             short:'คน',     ids:['employees','skillmatrix']},
   {id:'system',       label:'ผู้ดูแลระบบ',                short:'ระบบ',   ids:['activitylog']},
 ];
@@ -504,10 +504,11 @@ function saveNavCollapsed(map){ try{ localStorage.setItem(NAV_GROUPS_KEY, JSON.s
 // opens the group that holds view `id`; returns true when something changed
 function openNavGroupFor(id, map){
   const g = NAV_GROUPS.find(x=>x.ids.includes(id));
-  if (!g || !map[g.id]) return false;
+  if (!g || g.flyout || !map[g.id]) return false;
   delete map[g.id]; return true;
 }
 function setNavGroupShut(groupId, shut){
+  if (NAV_GROUPS.find(x=>x.id===groupId)?.flyout) return;
   const box = document.querySelector(`[data-nav-group-box="${groupId}"]`); if (!box) return;
   const head = box.querySelector('.ng-head'), list = box.querySelector('.ng-items');
   box.classList.toggle('shut', shut); list.hidden = shut; head.setAttribute('aria-expanded', String(!shut));
@@ -522,6 +523,56 @@ function toggleNavGroup(groupId){
   saveNavCollapsed(map); setNavGroupShut(groupId, shut);
 }
 
+// ---- OPS flyout (step 15): panel appended to body, position:fixed right of the sidebar ----
+let navFlyItems = {}, navFlyOpen = null;
+function navFlyPanel(){ return document.getElementById('navFlyout'); }
+function closeNavFlyout(focusBtn){
+  const panel = navFlyPanel();
+  if (panel){ panel.removeAttribute('id'); panel.classList.remove('on'); setTimeout(()=>panel.remove(), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 130); }
+  const btn = navFlyOpen && document.querySelector(`[data-nav-flyout="${navFlyOpen}"]`);
+  if (btn){ btn.setAttribute('aria-expanded','false'); btn.classList.remove('fly-open'); if (focusBtn) btn.focus(); }
+  navFlyOpen = null;
+}
+function openNavFlyout(groupId, focusFirst){
+  closeNavFlyout(false);
+  const btn = document.querySelector(`[data-nav-flyout="${groupId}"]`), items = navFlyItems[groupId];
+  if (!btn || !items || !items.length) return;
+  const side = document.getElementById('sidebar'), r = btn.getBoundingClientRect(), sr = side ? side.getBoundingClientRect() : r;
+  const panel = document.createElement('div');
+  panel.id = 'navFlyout'; panel.className = 'nav-flyout'; panel.setAttribute('role','menu'); panel.setAttribute('aria-label', btn.getAttribute('aria-label') || groupId);
+  panel.innerHTML = items.map(n=>`<button type="button" class="navbtn" role="menuitem" data-view="${n.id}" aria-current="${n.id===activeView}"><span class="nav-ic">${ICONS[n.icon]}</span><span class="nav-tx">${esc(n.label)}</span></button>`).join('');
+  document.body.appendChild(panel);
+  panel.style.left = (sr.right + 8) + 'px';
+  const maxTop = Math.max(8, window.innerHeight - panel.offsetHeight - 8);
+  panel.style.top = Math.min(Math.max(8, r.top), maxTop) + 'px';
+  navFlyOpen = groupId; btn.setAttribute('aria-expanded','true'); btn.classList.add('fly-open');
+  document.querySelectorAll('.sb-tip').forEach(t=>t.classList.remove('on'));
+  requestAnimationFrame(()=>panel.classList.add('on'));
+  if (focusFirst){ const list = [...panel.querySelectorAll('.navbtn')]; (list.find(b=>b.getAttribute('aria-current')==='true') || list[0]).focus(); }
+}
+function toggleNavFlyout(groupId, focusFirst){ if (navFlyOpen === groupId) closeNavFlyout(false); else openNavFlyout(groupId, focusFirst); }
+function navFlyKey(e){
+  if (!navFlyOpen && !e.target.closest('[data-nav-flyout]')) return false;
+  const btn = e.target.closest('[data-nav-flyout]');
+  if (btn && !navFlyOpen && ['Enter',' ','ArrowRight'].includes(e.key)){ e.preventDefault(); openNavFlyout(btn.dataset.navFlyout, true); return true; }
+  const panel = navFlyPanel(); if (!panel) return false;
+  const modalOpen = [...document.querySelectorAll('.modal, [role="dialog"]')].some(m=>!m.hidden && m.offsetParent !== null);
+  if (e.key === 'Escape'){ if (modalOpen) return false; e.preventDefault(); e.stopImmediatePropagation(); closeNavFlyout(true); return true; }
+  if (!panel.contains(e.target)) return false;
+  const list = [...panel.querySelectorAll('.navbtn')], i = list.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); const d = e.key === 'ArrowDown' ? 1 : -1; list[(i + d + list.length) % list.length].focus(); return true; }
+  if (e.key === 'ArrowLeft' || (e.key === 'Tab' && ((e.shiftKey && i === 0) || (!e.shiftKey && i === list.length - 1)))){ e.preventDefault(); closeNavFlyout(true); return true; }
+  return false;
+}
+document.addEventListener('keydown', navFlyKey, true);
+document.addEventListener('click', e=>{
+  if (!navFlyOpen) return;
+  const panel = navFlyPanel();
+  if (panel && panel.contains(e.target)){ if (e.target.closest('[data-view]')) setTimeout(()=>closeNavFlyout(false), 0); return; }
+  if (!e.target.closest('[data-nav-flyout]')) closeNavFlyout(false);
+}, true);
+window.addEventListener('resize', ()=>closeNavFlyout(false));
+
 // adminOnly items (ตำแหน่ง & LV) only show for ADMIN — rebuilt on login/logout
 function renderNav(){
   const items = NAV.filter(n => (!n.adminOnly || isUserAdminFull()) && (!n.productivityOnly || canSeeProductivity()));
@@ -535,7 +586,19 @@ function renderNav(){
   const groups = navGroupsFor(navItems);
   const collapsed = loadNavCollapsed();
   if (openNavGroupFor(activeView, collapsed)) saveNavCollapsed(collapsed);
+  closeNavFlyout(false);
+  navFlyItems = {};
   document.getElementById('navList').innerHTML = groups.map(g=>{
+    if (g.flyout){
+      navFlyItems[g.id] = g.items;
+      const cur = g.items.some(n=>n.id===activeView);
+      return `
+  <div class="nav-group nav-group-fly" data-nav-group-box="${g.id}">
+    <button type="button" class="navbtn ng-flybtn${cur ? ' has-current' : ''}" data-nav-flyout="${g.id}" data-tip="${esc(g.label)}: ${esc(g.items.map(n=>n.label).join(', '))}" aria-haspopup="menu" aria-expanded="false" aria-controls="navFlyout" aria-label="${esc(g.label)}">
+      <span class="nav-ic">${ICONS.queue}</span><span class="nav-tx">${esc(g.label)}</span><span class="ng-short">${esc(g.short)}</span><span class="ng-chev">${ICONS.chevron}</span>
+    </button>
+  </div>`;
+    }
     const shut = !!collapsed[g.id];
     const names = g.items.map(n=>n.label).join(', ');
     const tip = `${g.label}: ${names} · ${shut ? 'คลิกเพื่อขยาย' : 'คลิกเพื่อหุบ'}`;
@@ -586,6 +649,7 @@ document.getElementById('logoutBtn').innerHTML    = ICONS.logout   + '<span clas
   const tip = document.createElement('div'); tip.className = 'sb-tip'; tip.setAttribute('role','tooltip'); document.body.appendChild(tip);
   const hide = () => tip.classList.remove('on');
   const show = el => {
+    if (el.matches('[data-nav-flyout]') && el.getAttribute('aria-expanded') === 'true') return hide();
     const txt = el.dataset.tip; if (!txt) return hide();
     const r = el.getBoundingClientRect();
     tip.textContent = txt; tip.style.left = (r.right + 14) + 'px'; tip.style.top = (r.top + r.height/2) + 'px'; tip.classList.add('on');
@@ -596,7 +660,7 @@ document.getElementById('logoutBtn').innerHTML    = ICONS.logout   + '<span clas
   side.addEventListener('focusin', e => { const el = tipEl(e); el ? show(el) : hide(); });
   side.addEventListener('focusout', hide);
   side.addEventListener('click', hide);
-  side.addEventListener('scroll', hide);
+  side.addEventListener('scroll', ()=>{ hide(); closeNavFlyout(false); });
 })();
 // ---- table density (stored per browser) ----
 (function(){
@@ -720,6 +784,7 @@ function goView(id){
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-current', b.dataset.view===id));
   { const m = loadNavCollapsed(); const g = NAV_GROUPS.find(x=>x.ids.includes(id));
     if (openNavGroupFor(id, m)){ saveNavCollapsed(m); if (g) setNavGroupShut(g.id, false); } }
+  document.querySelectorAll('[data-nav-flyout]').forEach(b=>b.classList.toggle('has-current', (navFlyItems[b.dataset.navFlyout]||[]).some(n=>n.id===id)));
   document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
   document.getElementById('view-'+id).classList.add('active');
   const n = ALL_NAV.find(x=>x.id===id) || NAV[0];
@@ -808,6 +873,8 @@ document.addEventListener('click', e=>{
 
   const navGroupBtn = e.target.closest('[data-nav-group]');
   if (navGroupBtn){ toggleNavGroup(navGroupBtn.dataset.navGroup); return; }
+  const navFlyBtn = e.target.closest('[data-nav-flyout]');
+  if (navFlyBtn){ toggleNavFlyout(navFlyBtn.dataset.navFlyout, e.detail === 0); return; }
 
   const navBtn = e.target.closest('[data-view]');
   if (navBtn){ goView(navBtn.dataset.view); return; }

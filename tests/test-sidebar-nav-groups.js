@@ -1,4 +1,4 @@
-// Headless self-check: sidebar topic groups (collapsible, permission-aware, remembered).
+// Headless self-check: sidebar topic groups (collapsible, permission-aware, remembered) + OPS flyout (step 15).
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,7 +18,8 @@ function run({ admin = false, prod = false, rec = false, manage = false, view = 
   const el = id => (els[id] ||= { id, innerHTML: '', hidden: false });
   const env = {
     localStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) },
-    document: { getElementById: el, querySelector: () => null },
+    document: { getElementById: id => id === 'navFlyout' ? null : el(id), querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} },
+    window: { addEventListener: () => {} },
     ICONS: new Proxy({}, { get: (_, k) => `<i:${String(k)}>` }),
     esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     isUserAdminFull: () => admin, canManageUsers: () => manage,
@@ -27,11 +28,11 @@ function run({ admin = false, prod = false, rec = false, manage = false, view = 
     .replace(/const canSwitchToRecord = [^\n]*\n/, '')
     .replace(/function canSeeProductivity\(\)\{[\s\S]*?\n\}\n/, '');
   const f = new Function(...Object.keys(env), 'activeView', 'canSeeProductivity', 'canSwitchToRecord',
-    `${src}\nrenderNav();\nreturn { toggleNavGroup, loadNavCollapsed, openNavGroupFor, NAV_GROUPS, NAV };`);
+    `${src}\nrenderNav();\nreturn { toggleNavGroup, loadNavCollapsed, openNavGroupFor, NAV_GROUPS, NAV, navFlyItems };`);
   const api = f(...Object.values(env), view, () => prod, () => rec);
   return { api, store, nav: els.navList.innerHTML, bot: els.botNav.innerHTML };
 }
-const groupsIn = h => [...h.matchAll(/data-nav-group="([^"]+)"/g)].map(m => m[1]);
+const groupsIn = h => [...h.matchAll(/data-nav-(?:group|flyout)="([^"]+)"/g)].map(m => m[1]);
 const viewsIn = h => [...h.matchAll(/data-view="([^"]+)"/g)].map(m => m[1]);
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 
@@ -46,15 +47,15 @@ let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // 2) ADMIN: all groups + items
 {
   const r = run({ admin: true, prod: true, rec: true, manage: true });
-  ok(JSON.stringify(groupsIn(r.nav)) === JSON.stringify(['overview', 'productivity', 'work', 'people', 'system']), 'admin sees 5 groups');
-  ok(JSON.stringify(viewsIn(r.nav)) === JSON.stringify(['dashboard', 'productivity', 'details', 'record', 'tasks', 'employees', 'skillmatrix', 'activitylog']), 'admin items order');
+  ok(JSON.stringify(groupsIn(r.nav)) === JSON.stringify(['ops', 'productivity', 'people', 'system']), 'admin sees 4 groups (OPS first)');
+  ok(JSON.stringify(viewsIn(r.nav)) === JSON.stringify(['productivity', 'employees', 'skillmatrix', 'activitylog']), 'admin items order');
 }
 // 3) per-item permission kept; empty groups hidden
 {
   const r = run({});
   ok(!groupsIn(r.nav).includes('productivity'), 'no productivity group without access');
   ok(!groupsIn(r.nav).includes('system'), 'no system group for non-admin');
-  ok(!viewsIn(r.nav).includes('record') && !viewsIn(r.nav).includes('activitylog') && !viewsIn(r.nav).includes('productivity'), 'hidden items stay hidden');
+  ok(!r.api.navFlyItems.ops.some(n=>n.id==='record') && !viewsIn(r.nav).includes('activitylog') && !viewsIn(r.nav).includes('productivity'), 'hidden items stay hidden');
   ok(viewsIn(r.bot).join() === 'dashboard,details,tasks,employees,skillmatrix', 'bottom bar flat + same permissions');
   const p = run({ prod: true });
   ok(groupsIn(p.nav).includes('productivity') && viewsIn(p.nav).includes('productivity'), 'A-scope user sees productivity group');
@@ -65,32 +66,32 @@ let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
   ok(/data-nav-group-box="people"[^>]*>|nav-group shut" data-nav-group-box="people"/.test(r.nav), 'people group rendered shut');
   ok(/aria-controls="ng-people"[\s\S]*?id="ng-people" hidden/.test(r.nav) || /id="ng-people" hidden/.test(r.nav), 'people items hidden');
   ok(/aria-expanded="false"[^>]*aria-controls="ng-people"/.test(r.nav), 'people header aria-expanded=false');
-  ok(/aria-expanded="true"[^>]*aria-controls="ng-work"/.test(r.nav), 'work stays open');
+  ok(/aria-expanded="true"[^>]*aria-controls="ng-system"/.test(r.nav) || !/ng-system/.test(r.nav), 'other groups stay open');
   const bad = run({ stored: '{oops' });
   ok(!/ hidden>/.test(bad.nav), 'corrupt storage -> all open');
   ok(run({ stored: '[1]' }).api.loadNavCollapsed().constructor === Object, 'array storage ignored');
 }
 // 5) active item's group auto-opens (and is saved open)
 {
-  const r = run({ view: 'employees', stored: JSON.stringify({ people: true, work: true }) });
+  const r = run({ admin: true, view: 'employees', stored: JSON.stringify({ people: true, system: true, overview: true, work: true }) });
   ok(!/id="ng-people" hidden/.test(r.nav), 'active group forced open');
-  ok(/id="ng-work" hidden/.test(r.nav), 'other shut group stays shut');
+  ok(/id="ng-system" hidden/.test(r.nav), 'other shut group stays shut');
   ok(JSON.parse(r.store.get('wo.navGroups')).people === undefined, 'auto-open saved');
 }
 // 6) toggle writes localStorage both ways
 {
   const r = run({});
-  r.api.toggleNavGroup('work');
-  ok(JSON.parse(r.store.get('wo.navGroups')).work === true, 'toggle shut saved');
-  r.api.toggleNavGroup('work');
-  ok(JSON.parse(r.store.get('wo.navGroups')).work === undefined, 'toggle open saved');
+  r.api.toggleNavGroup('people');
+  ok(JSON.parse(r.store.get('wo.navGroups')).people === true, 'toggle shut saved');
+  r.api.toggleNavGroup('people');
+  ok(JSON.parse(r.store.get('wo.navGroups')).people === undefined, 'toggle open saved');
 }
 // 7) rail mode (always on): header has short tag + tooltip listing items; items keep tooltips
 {
   const r = run({ admin: true, prod: true, rec: true });
   ok(/class="ng-short">คน</.test(r.nav), 'rail short tag');
   ok(/data-tip="พนักงาน &amp; สกิล: พนักงาน, Skill Matrix · คลิกเพื่อหุบ"/.test(r.nav), 'header tooltip lists items');
-  ok(/class="navbtn" data-view="tasks" data-tip="ชนิดงาน"/.test(r.nav), 'item tooltip kept');
+  ok(/class="navbtn" data-view="employees" data-tip="พนักงาน"/.test(r.nav), 'item tooltip kept');
   ok(/html\.sb-rail \.ng-short\{display:inline/.test(css) && /html\.sb-rail \.ng-tx\{display:none/.test(css), 'rail CSS');
   ok(/\.ng-items\[hidden\]\{display:none;\}/.test(css), 'hidden items CSS');
 }
@@ -101,6 +102,27 @@ let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
   ok(/openNavGroupFor\(id, m\)/.test(gv) && /setNavGroupShut\(g\.id, false\)/.test(gv), 'goView opens active group');
   const order = js.indexOf("closest('[data-nav-group]')") < js.indexOf("const navBtn = e.target.closest('[data-view]')");
   ok(order, 'group click handled before view click');
-  ok(/css\/admin\.css\?v=105/.test(html) && /js\/admin\.js\?v=124/.test(html), 'cache bumped');
+  ok(/css\/admin\.css\?v=106/.test(html) && /js\/admin\.js\?v=125/.test(html), 'cache bumped');
+}
+// 9) OPS flyout (step 15)
+{
+  const r = run({ admin: true, prod: true, rec: true, manage: true });
+  ok(r.api.NAV_GROUPS[0].id === 'ops' && r.api.NAV_GROUPS[0].flyout === true, 'OPS group first, flyout');
+  ok(!r.api.NAV_GROUPS.some(g => g.id === 'overview' || g.id === 'work'), 'overview/work merged away');
+  ok(r.api.navFlyItems.ops.map(n => n.id).join() === 'dashboard,details,record,tasks', 'OPS items order');
+  ok(/data-nav-flyout="ops"[^>]*aria-haspopup="menu" aria-expanded="false"/.test(r.nav), 'OPS button, closed on load');
+  ok(!/data-nav-group="ops"/.test(r.nav) && !/id="ng-ops"/.test(r.nav), 'no inline list for OPS');
+  ok(/class="ng-short">OPS</.test(r.nav), 'rail shows OPS text');
+  ok(/data-nav-flyout="ops"[^>]*has-current|has-current[^>]*data-nav-flyout="ops"/.test(run({ admin: true, view: 'details' }).nav), 'has-current when active in OPS');
+  ok(!/has-current/.test(run({ admin: true, view: 'employees' }).nav), 'no has-current outside OPS');
+  const s = run({ stored: JSON.stringify({ ops: true }) });
+  ok(!s.api.openNavGroupFor('dashboard', { ops: true }), 'openNavGroupFor skips flyout');
+  ok(r.bot && viewsIn(r.bot).includes('dashboard') && viewsIn(r.bot).includes('details'), 'botNav unchanged');
+  ok(/navFlyKey/.test(js) && /stopImmediatePropagation/.test(js) && /modalOpen\) return false/.test(js), 'Esc yields to modal');
+  ok(/closest\('\[data-nav-flyout\]'\)[\s\S]{0,80}toggleNavFlyout/.test(js), 'OPS click toggles');
+  ok(/addEventListener\('resize'[^\n]*closeNavFlyout/.test(js) && /scroll', \(\)=>\{ hide\(\); closeNavFlyout/.test(js), 'close on resize + sidebar scroll');
+  ok(/\.nav-flyout\{position:fixed;[^}]*width:216px/.test(css) && /prefers-reduced-motion: reduce\)\{\s*\.nav-flyout/.test(css), 'flyout CSS + reduced motion');
+  ok(/180ms cubic-bezier\(\.2,\.8,\.2,1\)/.test(css) && /130ms/.test(css), 'motion timings');
+  ok(/VERSION = 'v24'/.test(fs.readFileSync(path.join(root, 'sw.js'), 'utf8')), 'sw bumped');
 }
 console.log(`Sidebar nav group checks passed: ${n}/${n}`);

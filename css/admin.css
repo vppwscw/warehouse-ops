@@ -1287,3 +1287,8 @@ html.sb-rail .ng-flybtn .ng-chev{position:absolute;right:4px;top:50%;margin:-7px
 @media (prefers-reduced-motion: reduce){
   .nav-flyout,.nav-flyout.on,.ng-flybtn .ng-chev{transition:none!important;}
 }
+
+/* step 16: rail ignores collapse, so group headers are labels only (no chevron, no hidden items) */
+html.sb-rail .ng-head .ng-chev{display:none;}
+html.sb-rail .ng-head{cursor:default;}
+html.sb-rail .ng-items[hidden]{display:flex;flex-direction:column;gap:2px;}

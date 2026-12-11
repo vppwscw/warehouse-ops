@@ -12,13 +12,13 @@ const end = js.indexOf('renderNav();', js.indexOf('function renderNav(){'));
 assert.ok(start > 0 && end > start, 'nav block found');
 const block = js.slice(start, end);
 
-function run({ admin = false, prod = false, rec = false, manage = false, view = 'dashboard', stored = null }) {
+function run({ rail = false, admin = false, prod = false, rec = false, manage = false, view = 'dashboard', stored = null }) {
   const store = new Map(stored == null ? [] : [['wo.navGroups', stored]]);
   const els = {};
   const el = id => (els[id] ||= { id, innerHTML: '', hidden: false });
   const env = {
-    localStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) },
-    document: { getElementById: id => id === 'navFlyout' ? null : el(id), querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {} },
+    localStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
+    document: { getElementById: id => id === 'navFlyout' ? null : el(id), querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, documentElement: { classList: { contains: c => c === 'sb-rail' && rail } } },
     window: { addEventListener: () => {} },
     ICONS: new Proxy({}, { get: (_, k) => `<i:${String(k)}>` }),
     esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
@@ -89,8 +89,8 @@ let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // 7) rail mode (always on): header has short tag + tooltip listing items; items keep tooltips
 {
   const r = run({ admin: true, prod: true, rec: true });
-  ok(/class="ng-short">คน</.test(r.nav), 'rail short tag');
-  ok(/data-tip="พนักงาน &amp; สกิล: พนักงาน, Skill Matrix · คลิกเพื่อหุบ"/.test(r.nav), 'header tooltip lists items');
+  ok(/class="ng-short">Skill</.test(r.nav), 'rail short tag');
+  ok(/data-tip="พนักงาน &amp; Skill: พนักงาน, Skill Matrix · คลิกเพื่อหุบ"/.test(r.nav), 'header tooltip lists items');
   ok(/class="navbtn" data-view="employees" data-tip="พนักงาน"/.test(r.nav), 'item tooltip kept');
   ok(/html\.sb-rail \.ng-short\{display:inline/.test(css) && /html\.sb-rail \.ng-tx\{display:none/.test(css), 'rail CSS');
   ok(/\.ng-items\[hidden\]\{display:none;\}/.test(css), 'hidden items CSS');
@@ -102,7 +102,7 @@ let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
   ok(/openNavGroupFor\(id, m\)/.test(gv) && /setNavGroupShut\(g\.id, false\)/.test(gv), 'goView opens active group');
   const order = js.indexOf("closest('[data-nav-group]')") < js.indexOf("const navBtn = e.target.closest('[data-view]')");
   ok(order, 'group click handled before view click');
-  ok(/css\/admin\.css\?v=106/.test(html) && /js\/admin\.js\?v=125/.test(html), 'cache bumped');
+  ok(/css\/admin\.css\?v=107/.test(html) && /js\/admin\.js\?v=126/.test(html), 'cache bumped');
 }
 // 9) OPS flyout (step 15)
 {
@@ -123,6 +123,22 @@ let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
   ok(/addEventListener\('resize'[^\n]*closeNavFlyout/.test(js) && /scroll', \(\)=>\{ hide\(\); closeNavFlyout/.test(js), 'close on resize + sidebar scroll');
   ok(/\.nav-flyout\{position:fixed;[^}]*width:216px/.test(css) && /prefers-reduced-motion: reduce\)\{\s*\.nav-flyout/.test(css), 'flyout CSS + reduced motion');
   ok(/180ms cubic-bezier\(\.2,\.8,\.2,1\)/.test(css) && /130ms/.test(css), 'motion timings');
-  ok(/VERSION = 'v24'/.test(fs.readFileSync(path.join(root, 'sw.js'), 'utf8')), 'sw bumped');
+  ok(/VERSION = 'v25'/.test(fs.readFileSync(path.join(root, 'sw.js'), 'utf8')), 'sw bumped');
+}
+// 10) step 16: rail ignores collapse (Skill Matrix always reachable) + Skill rename
+{
+  const r = run({ rail: true, admin: true, stored: JSON.stringify({ people: true, system: true }) });
+  ok(!/ hidden>/.test(r.nav) && !/nav-group shut/.test(r.nav), 'rail: stored collapse ignored, nothing hidden');
+  ok(viewsIn(r.nav).includes('skillmatrix') && viewsIn(r.nav).includes('employees'), 'rail: Skill Matrix reachable');
+  ok(!r.store.has('wo.navGroups'), 'rail: stale wo.navGroups cleared');
+  r.api.toggleNavGroup('people');
+  ok(!r.store.has('wo.navGroups'), 'rail: header click does not collapse');
+  ok(/data-tip="พนักงาน &amp; Skill: พนักงาน, Skill Matrix"/.test(r.nav), 'rail tooltip has no collapse hint');
+  ok(/html\.sb-rail \.ng-head \.ng-chev\{display:none;\}/.test(css) && /html\.sb-rail \.ng-items\[hidden\]\{display:flex/.test(css), 'rail CSS never hides items');
+  const f = run({ admin: true, stored: JSON.stringify({ people: true }) });
+  ok(/id="ng-people" hidden/.test(f.nav) && /aria-expanded="false"[^>]*aria-controls="ng-people"/.test(f.nav), 'full mode: collapse kept, header expandable');
+  f.api.toggleNavGroup('people');
+  ok(JSON.parse(f.store.get('wo.navGroups')).people === undefined, 'full mode: click expands');
+  ok(r.api.NAV_GROUPS.find(g => g.id === 'people').label === 'พนักงาน & Skill' && r.api.NAV_GROUPS.find(g => g.id === 'people').short === 'Skill', 'people group renamed Skill');
 }
 console.log(`Sidebar nav group checks passed: ${n}/${n}`);

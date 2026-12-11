@@ -24,3 +24,9 @@
 .prod-later{margin:8px 0;color:var(--ink-3);font-size:12px}
 .prod-stall{margin:0 0 12px;padding:10px 14px;border-radius:10px;border:1px solid;font-size:13px}.prod-stall ul{margin:6px 0 0;padding-left:18px}.prod-stall li{margin:2px 0}
 .prod-stall-red{background:#fdecec;border-color:#e5a3a3;color:#8a1f1f}.prod-stall-amber{background:#fff6e0;border-color:#e8c97a;color:#7a5600}
+/* step 18: warehouse chips + B coming soon */
+.prod-wh-chips,.prod-dept-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.prod-wh-chips button,.prod-dept-chips button{padding:6px 12px;border:1px solid #d0d5dd;border-radius:999px;background:#fff;font:inherit;cursor:pointer}
+.prod-wh-chips button[aria-selected="true"],.prod-dept-chips button[aria-pressed="true"]{background:#1f2937;color:#fff;border-color:#1f2937}
+.prod-dept-soon{margin-left:6px;font-size:11px;opacity:.7}
+.prod-toolbar[hidden]{display:none}

@@ -177,10 +177,11 @@
     try{
       const res=await state.sb.from('prod_sync_status').select('tab,status,last_run_at,last_ok_at,expected_interval_min,match_pct').abortSignal(signal);
       if(res.error||signal.aborted){if(!signal.aborted)node.innerHTML='';return;} // table not migrated yet: no banner, page still works
+      if(state.wh!=='A'){node.innerHTML='';return;}
       node.innerHTML=renderSyncBanner(res.data||[],new Date());
     }catch(_){node.innerHTML='';}
   }
-  let state={sb:null,profile:null,controller:null,loadId:0,range:null,data:null,topic:'overview',sub:'overall',bound:false};
+  let state={sb:null,profile:null,controller:null,loadId:0,range:null,data:null,topic:'overview',sub:'overall',bound:false,wh:'A',whs:[],depts:[],dept:''};
   async function selectAll(sb,tableName,dateKey,from,to,signal,extra){
     const result=[];
     for(let start=0;;start+=PAGE){
@@ -206,7 +207,7 @@
     if($('prodBody'))$('prodBody').innerHTML=renderPage(t.id,s.id,state.data);
   }
   async function load(bypass){
-    if(!state.sb)return;
+    if(!state.sb||state.wh!=='A'||!state.whs.includes('A'))return; // step 18: warehouse B has no data source, never query prod_* for it
     state.controller?.abort();state.controller=null;const id=++state.loadId;
     const from=$('prodFrom').value,to=$('prodTo').value;
     if(!from||!to){setState('error','กรุณาเลือกช่วงวันที่ให้ครบ',true);return;}
@@ -248,13 +249,59 @@
     document.querySelectorAll('[data-prod-range]').forEach(btn=>btn.addEventListener('click',()=>{const r=rangePreset(btn.dataset.prodRange);$('prodFrom').value=r.from;$('prodTo').value=r.to;load(false);}));
     $('prodTopics')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-topic]');if(!b)return;state.topic=b.dataset.prodTopic;state.sub='';renderView();});
     $('prodSubs')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-sub]');if(!b)return;state.sub=b.dataset.prodSub;renderView();});
+    $('prodWh')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-wh]');if(b)setWh(b.dataset.prodWh);});
+    $('prodWh')?.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;const i=state.whs.indexOf(state.wh),d=e.key==='ArrowRight'?1:-1;e.preventDefault();setWh(state.whs[(i+d+state.whs.length)%state.whs.length]);$('prodWh')?.querySelector('[aria-selected="true"]')?.focus();});
+    $('prodBody')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-dept]');if(!b||state.wh!=='B')return;state.dept=b.dataset.prodDept;$('prodBody').innerHTML=renderComingSoon(state.depts,state.dept);});
   }
-  function mount(sb,profile,allowed){
+  // step 18: warehouse A/B. B has no data source yet: coming-soon page only, no prod_* query, never A numbers.
+  const WH_LABEL={A:'คลัง A',B:'คลัง B'};
+  function pageTitle(wh){return `Productivity · ${WH_LABEL[wh]||wh}`;}
+  function pickWh(whs,want){const list=(whs||[]).filter(w=>w==='A'||w==='B');return list.includes(want)?want:(list[0]||'');}
+  function renderWhChips(whs,wh){
+    if(!whs||whs.length<2)return '';
+    return `<div class="prod-wh-chips" role="tablist" aria-label="เลือกคลัง">${whs.map(w=>`<button type="button" role="tab" data-prod-wh="${esc(w)}" aria-selected="${w===wh}" tabindex="${w===wh?0:-1}">${esc(WH_LABEL[w]||w)}</button>`).join('')}</div>`;
+  }
+  function renderComingSoon(depts,dept){
+    const list=depts||[];
+    if(!list.length)return '<p class="prod-later">ยังไม่มีแผนก · คลัง B ยังไม่มีแหล่งข้อมูล</p>';
+    const cur=list.find(d=>d.code===dept)||list[0];
+    const chips=`<div class="prod-dept-chips" role="group" aria-label="แผนก คลัง B">${list.map(d=>`<button type="button" data-prod-dept="${esc(d.code)}" aria-pressed="${d.code===cur.code}">${esc(d.name)}<span class="prod-dept-soon">เร็วๆ นี้</span></button>`).join('')}</div>`;
+    return `${chips}<p class="prod-later">${esc(cur.name)} · เร็วๆ นี้ · คลัง B ยังไม่มีแหล่งข้อมูล</p>`;
+  }
+  function showA(on){
+    const view=$('view-productivity');
+    view?.querySelector('.prod-toolbar')?.toggleAttribute('hidden',!on);
+    ['prodStall','prodTopics','prodSubs'].forEach(id=>{const n=$(id);if(n)n.hidden=!on;});
+    if(!on&&$('prodStall'))$('prodStall').innerHTML='';
+  }
+  function renderWh(){
+    const chips=$('prodWh');if(chips){chips.innerHTML=renderWhChips(state.whs,state.wh);chips.hidden=!chips.innerHTML;}
+    const title=$('pageTitle');if(title)title.textContent=pageTitle(state.wh);
+    if(state.wh==='B'){
+      state.controller?.abort();state.controller=null;state.loadId++; // an in-flight A load can no longer paint over B
+      showA(false);
+      if($('prodBody'))$('prodBody').innerHTML=renderComingSoon(state.depts,state.dept);
+      setState('ok');return false;
+    }
+    showA(true);return true;
+  }
+  function setWh(wh){
+    const next=pickWh(state.whs,wh);if(!next||next===state.wh)return;
+    state.wh=next;if(renderWh()){renderView();load(false);}
+  }
+  function mount(sb,profile,opts){
     if(!sb||!profile)return;
-    if(!allowed){setState('error','ไม่มีสิทธิ์ดูเมนู Productivity');return;}
-    state.sb=sb;state.profile=profile;bind();renderView();
+    const o=typeof opts==='object'&&opts?opts:{whs:opts?['A']:[]};
+    const whs=(o.whs||[]).filter(w=>w==='A'||w==='B');
+    if(!whs.length){state.whs=[];state.controller?.abort();state.loadId++;setState('error','ไม่มีสิทธิ์ดูเมนู Productivity');return;}
+    state.sb=sb;state.profile=profile;state.whs=whs;state.depts=Array.isArray(o.depts)?o.depts:[];
+    state.wh=pickWh(whs,o.wh||state.wh);if(o.dept)state.dept=o.dept;
+    if(o.topic){state.topic=o.topic;state.sub='';}
+    bind();
+    if(!renderWh())return; // B: coming soon, no query
+    renderView();
     if(!$('prodFrom').value){const r=rangePreset('month');$('prodFrom').value=r.from;$('prodTo').value=r.to;}
     load(false);
   }
-  return {mount,syncHealth,renderSyncBanner,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
+  return {mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,renderSyncBanner,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
 });

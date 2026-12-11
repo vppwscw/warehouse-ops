@@ -71,8 +71,8 @@ assert.match(bar.subs,/class="prod-sub" data-prod-sub="in_wms" aria-pressed="fal
 assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.match(html,/id="prodBody"/);
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
-assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);
-assert.match(html,/css\/productivity\.css\?v=4/);assert.match(html,/js\/productivity\.js\?v=4/);
+assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
+assert.match(html,/css\/productivity\.css\?v=5/);assert.match(html,/js\/productivity\.js\?v=5/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 assert.match(css,/\.prod-sub\.soon\{/);assert.match(css,/\.prod-soon\{/);

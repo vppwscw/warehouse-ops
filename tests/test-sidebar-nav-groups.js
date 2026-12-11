@@ -19,17 +19,19 @@ function run({ rail = false, admin = false, prod = false, rec = false, manage = 
   const env = {
     localStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
     document: { getElementById: id => id === 'navFlyout' ? null : el(id), querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {}, documentElement: { classList: { contains: c => c === 'sb-rail' && rail } } },
-    window: { addEventListener: () => {} },
+    window: { addEventListener: () => {}, Productivity: require('../js/productivity.js') },
     ICONS: new Proxy({}, { get: (_, k) => `<i:${String(k)}>` }),
     esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
     isUserAdminFull: () => admin, canManageUsers: () => manage,
   };
   const src = block
     .replace(/const canSwitchToRecord = [^\n]*\n/, '')
-    .replace(/function canSeeProductivity\(\)\{[\s\S]*?\n\}\n/, '');
-  const f = new Function(...Object.keys(env), 'activeView', 'canSeeProductivity', 'canSwitchToRecord',
-    `${src}\nrenderNav();\nreturn { toggleNavGroup, loadNavCollapsed, openNavGroupFor, NAV_GROUPS, NAV, navFlyItems };`);
-  const api = f(...Object.values(env), view, () => prod, () => rec);
+    .replace(/function productivityWhList\(\)\{[\s\S]*?\n\}\n/, '')
+    .replace(/function canSeeProductivity\(\)\{[^\n]*\n/, '');
+  const whs = prod === true ? ['A'] : (Array.isArray(prod) ? prod : []);
+  const f = new Function(...Object.keys(env), 'activeView', 'canSeeProductivity', 'canSwitchToRecord', 'productivityWhList', 'DEPT_BY_WH',
+    `${src}\nrenderNav();\nreturn { toggleNavGroup, loadNavCollapsed, openNavGroupFor, NAV_GROUPS, NAV, navFlyItems, prodFlyHtml, productivityDeptsB };`);
+  const api = f(...Object.values(env), view, () => whs.length > 0, () => rec, () => whs, { A: { keys: [], plain: {} }, B: { keys: ['INB', 'OUT'], plain: { INB: 'INBOUND', OUT: 'OUTBOUND' } } });
   return { api, store, nav: els.navList.innerHTML, bot: els.botNav.innerHTML };
 }
 const groupsIn = h => [...h.matchAll(/data-nav-(?:group|flyout)="([^"]+)"/g)].map(m => m[1]);
@@ -49,7 +51,7 @@ const reach = r => [...viewsIn(r.nav.replace(/<div class="ng-items"[^>]* hidden>
 {
   const r = run({ admin: true, prod: true, rec: true, manage: true });
   ok(JSON.stringify(groupsIn(r.nav)) === JSON.stringify(['ops', 'productivity', 'system']), 'admin sees OPS, SCW, system');
-  ok(JSON.stringify(viewsIn(r.nav)) === JSON.stringify(['productivity', 'activitylog']), 'inline items');
+  ok(JSON.stringify(viewsIn(r.nav)) === JSON.stringify(['activitylog']), 'inline items (productivity is a flyout now)');
   ok(r.api.navFlyItems.ops.map(n => n.id).join() === 'dashboard,details,record,tasks,employees,skillmatrix', 'OPS holds work + Skill items');
 }
 // 3) per-item permission kept; empty groups hidden
@@ -95,14 +97,14 @@ const reach = r => [...viewsIn(r.nav.replace(/<div class="ng-items"[^>]* hidden>
 // 6) rail: short tags + tooltips
 {
   const r = run({ rail: true, admin: true, prod: true, rec: true });
-  ok(/class="ng-short">OPS</.test(r.nav) && /class="ng-short">SCW</.test(r.nav), 'rail short tags');
+  ok(/class="ng-short">OPS</.test(r.nav) && /class="ng-short">Prod</.test(r.nav), 'rail short tags');
   ok(/class="navbtn" data-view="activitylog" data-tip="/.test(r.nav), 'item tooltip kept');
 }
 // 8) wiring: click handler + cache bump
 {
   ok(/closest\('\[data-nav-group\]'\)[\s\S]{0,80}toggleNavGroup/.test(js), 'header click routed (no-op)');
   ok(/const NAV_COLLAPSE_ENABLED = false;/.test(js), 'collapse disabled');
-  ok(/css\/admin\.css\?v=107/.test(html) && /js\/admin\.js\?v=126/.test(html), 'cache bumped');
+  ok(/css\/admin\.css\?v=108/.test(html) && /js\/admin\.js\?v=127/.test(html), 'cache bumped');
 }
 // 9) OPS flyout (step 15)
 {
@@ -124,6 +126,42 @@ const reach = r => [...viewsIn(r.nav.replace(/<div class="ng-items"[^>]* hidden>
   ok(/addEventListener\('resize'[^\n]*closeNavFlyout/.test(js) && /scroll', \(\)=>\{ hide\(\); closeNavFlyout/.test(js), 'close on resize + sidebar scroll');
   ok(/\.nav-flyout\{position:fixed;[^}]*width:216px/.test(css) && /prefers-reduced-motion: reduce\)\{\s*\.nav-flyout/.test(css), 'flyout CSS + reduced motion');
   ok(/180ms cubic-bezier\(\.2,\.8,\.2,1\)/.test(css) && /130ms/.test(css), 'motion timings');
-  ok(/VERSION = 'v26'/.test(fs.readFileSync(path.join(root, 'sw.js'), 'utf8')), 'sw bumped');
+  ok(/VERSION = 'v27'/.test(fs.readFileSync(path.join(root, 'sw.js'), 'utf8')), 'sw bumped');
+}
+// 10) step 18: Productivity flyout with warehouse tabs A|B
+{
+  const g = run({ admin: true, prod: ['A', 'B'] });
+  const pg = g.api.NAV_GROUPS.find(x => x.id === 'productivity');
+  ok(pg.label === 'Productivity' && pg.short === 'Prod' && pg.flyout === true, 'Productivity group = flyout, label/short');
+  const item = g.api.NAV.find(x => x.id === 'productivity');
+  ok(item.label === 'Productivity' && item.title === 'Productivity' && item.sub === 'Productivity' && item.short === 'Productivity', 'NAV item renamed');
+  ok(/data-nav-flyout="productivity"[^>]*aria-haspopup="dialog"/.test(g.nav), 'Productivity button opens a dialog-like group');
+  ok(/aria-label="Productivity"/.test(html) && !/Productivity SCW/.test(html), 'erp.html section renamed');
+  // scope matrix for the menu: none hides it; A, B, both show it
+  for (const [whs, show] of [[[], false], [['A'], true], [['B'], true], [['A', 'B'], true]])
+    ok(groupsIn(run({ prod: whs }).nav).includes('productivity') === show, `menu for [${whs}] = ${show}`);
+  const both = g.api.prodFlyHtml(['A', 'B'], 'A');
+  ok(/role="tablist"/.test(both) && (both.match(/role="tab"/g) || []).length === 2 && /data-prod-tab="A"[^>]*aria-selected="true"/.test(both), 'both: tabs, A selected');
+  ok((both.match(/data-prod-topic=/g) || []).length === 7 && /data-prod-wh="A"/.test(both) && !/data-prod-dept/.test(both), 'A list = 7 topics');
+  const b = g.api.prodFlyHtml(['A', 'B'], 'B');
+  ok(/data-prod-dept="INB"/.test(b) && /data-prod-dept="OUT"/.test(b) && (b.match(/เร็วๆ นี้/g) || []).length === 2 && !/data-prod-topic/.test(b), 'B list = depts from DEPT_BY_WH.B, coming soon');
+  const onlyB = g.api.prodFlyHtml(['B'], 'B');
+  ok(!/role="tab"/.test(onlyB) && /class="nfp-head">คลัง B</.test(onlyB) && !/data-prod-wh="A"/.test(onlyB), 'B only: heading, no tabs, no A');
+  const onlyA = g.api.prodFlyHtml(['A'], 'A');
+  ok(!/role="tab"/.test(onlyA) && /class="nfp-head">คลัง A</.test(onlyA), 'A only: heading, no tabs');
+  ok(/prodFlyTab\(panel, tab\.dataset\.prodTab, false\); return; \}/.test(js), 'tab click re-renders, panel stays open');
+  ok(/function prodFlyTab[\s\S]{0,200}navFlyClamp\(panel\)/.test(js), 'tab switch re-clamps top');
+  // real productivityWhList() scope matrix
+  const fsrc = js.slice(js.indexOf('function productivityWhList(){'), js.indexOf('function canSeeProductivity(){'));
+  const wl = (role, lv, wh, admin = false) => new Function('profile', 'currentUser', 'scopes', 'isAdminP', 'lvOf', `${fsrc}; return productivityWhList();`)(
+    { role, lv }, { id: 'u1' }, wh.map(w => ({ profile_id: 'u1', warehouse: w })), () => admin, p => p.lv);
+  ok(wl('ADMIN', 5, [], true).join() === 'A,B', 'ADMIN = A,B');
+  ok(wl('ASSISTANT', 2, ['A']).join() === 'A', 'assistant A scope = A');
+  ok(wl('ASSISTANT', 2, ['B']).join() === 'B', 'assistant B scope = B');
+  ok(wl('SUPERVISOR', 3, ['A', 'B']).join() === 'A,B', 'supervisor LV3 both = A,B');
+  ok(wl('STAFF', 2, ['A', 'B']).join() === '', 'staff = none');
+  ok(wl('SUPERVISOR', 2, ['A']).join() === '', 'supervisor LV2 = none');
+  ok(wl('STAFF', 4, ['A', 'B']).join() === 'B', 'LV4 failing role rule: B only, A not widened');
+  ok(wl('ASSISTANT', 2, []).join() === '', 'no scope = none');
 }
 console.log(`Sidebar nav group checks passed: ${n}/${n}`);

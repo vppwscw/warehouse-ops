@@ -456,7 +456,7 @@ async function loadTasksFromDb(){
 // Primary nav — shown in the sidebar (desktop / tablet rail) and the mobile
 // bottom tab bar. `short` is the bottom-bar label.
 const NAV = [
-  {id:'productivity', label:'Productivity SCW · คลัง A', short:'Productivity SCW', icon:'dash', title:'Productivity SCW · คลัง A', sub:'Productivity SCW · คลัง A', productivityOnly:true},
+  {id:'productivity', label:'Productivity', short:'Productivity', icon:'dash', title:'Productivity', sub:'Productivity', productivityOnly:true},
   {id:'dashboard',  label:'ภาพรวม',      short:'ภาพรวม', icon:'dash',  title:'ภาพรวม', sub:'สรุปผลงานคลังสินค้าตามช่วงเวลาที่เลือก'},
   {id:'details',    label:'งานทั้งหมด',   short:'งาน',    icon:'list',  title:'งานทั้งหมด', sub:'รายการงานทุกชิ้นตามตัวกรองที่เลือก'},
   {id:'tasks',      label:'ชนิดงาน',      short:'ชนิด',   icon:'box',   title:'ชนิดงาน', sub:'ชนิดงานทั้งหมดของแต่ละฝั่ง — ปิดใช้งานหรือลบถาวรได้'},
@@ -471,14 +471,25 @@ const SECONDARY = [
 const ALL_NAV = [...NAV, ...SECONDARY];
 
 const canSwitchToRecord = () => !!profile && isAdminP(profile) || (!!profile && lvOf(profile) >= 3);
-function canSeeProductivity(){
-  if (!profile) return false;
+// step 18: warehouses this user may open in Productivity. ADMIN = A,B; others = warehouses with a
+// staff_scope row AND the role rule (ASSISTANT, or SUPERVISOR LV3+). LV4+ also gets B (UI only: B has
+// no data source). A is NOT widened here: RLS can_see_productivity() stays the real gate for A rows.
+function productivityWhList(){
+  if (!profile) return [];
+  if (isAdminP(profile)) return ['A','B'];
   const role=String(profile.role||'').toUpperCase();
-  if (isAdminP(profile)) return true;
   const uid=currentUser && currentUser.id;
-  const hasWarehouseA=!!uid && scopes.some(s=>s.profile_id===uid && String(s.warehouse).toUpperCase()==='A');
-  return hasWarehouseA && (role==='ASSISTANT' || (role==='SUPERVISOR' && lvOf(profile)>=3));
+  const has=w=>!!uid && scopes.some(s=>s.profile_id===uid && String(s.warehouse).toUpperCase()===w);
+  const roleOk=role==='ASSISTANT' || (role==='SUPERVISOR' && lvOf(profile)>=3);
+  return ['A','B'].filter(w=>has(w) && (roleOk || (w==='B' && lvOf(profile)>=4)));
 }
+function canSeeProductivity(){ return productivityWhList().length > 0; }
+// active departments of warehouse B from loaded departments data (never hard-coded)
+function productivityDeptsB(){
+  const b = DEPT_BY_WH.B || {keys:[],plain:{}};
+  return (b.keys||[]).map(code=>({code, name: (b.plain&&b.plain[code]) || code}));
+}
+let prodNav = {wh:'', topic:'', dept:''};   // pick from the Productivity flyout, read by goView
 
 // Sidebar topic groups (2026-12-09). Each group lists NAV ids in display order;
 // a group renders only the items that passed their own permission check, and
@@ -487,7 +498,7 @@ const NAV_RECORD = {id:'record', label:'บันทึกงาน', icon:'bolt
 const NAV_GROUPS = [
   // step 15: ภาพรวม + งานคลัง merged into one OPS group that opens as a flyout panel to the right
   {id:'ops',          label:'OPS',                       short:'OPS',    ids:['dashboard','details','record','tasks','employees','skillmatrix'], flyout:true},
-  {id:'productivity', label:'Productivity SCW · คลัง A', short:'SCW',    ids:['productivity']},
+  {id:'productivity', label:'Productivity',              short:'Prod',   ids:['productivity'], flyout:true},
   {id:'system',       label:'ผู้ดูแลระบบ',                short:'ระบบ',   ids:['activitylog']},
 ];
 const NAV_GROUPS_KEY = 'wo.navGroups';
@@ -544,16 +555,51 @@ function openNavFlyout(groupId, focusFirst){
   if (!btn || !items || !items.length) return;
   const side = document.getElementById('sidebar'), r = btn.getBoundingClientRect(), sr = side ? side.getBoundingClientRect() : r;
   const panel = document.createElement('div');
-  panel.id = 'navFlyout'; panel.className = 'nav-flyout'; panel.setAttribute('role','menu'); panel.setAttribute('aria-label', btn.getAttribute('aria-label') || groupId);
-  panel.innerHTML = items.map(n=>`<button type="button" class="navbtn" role="menuitem" data-view="${n.id}" aria-current="${n.id===activeView}"><span class="nav-ic">${ICONS[n.icon]}</span><span class="nav-tx">${esc(n.label)}</span></button>`).join('');
+  panel.id = 'navFlyout'; panel.className = 'nav-flyout'; panel.setAttribute('aria-label', btn.getAttribute('aria-label') || groupId);
+  if (groupId === 'productivity'){
+    const whs = productivityWhList(); if (!whs.length) return;
+    panel.classList.add('nav-fly-prod'); panel.setAttribute('role','group');
+    panel.dataset.wh = (activeView==='productivity' && whs.includes(prodNav.wh)) ? prodNav.wh : whs[0];
+    panel.innerHTML = prodFlyHtml(whs, panel.dataset.wh);
+  } else {
+    panel.setAttribute('role','menu');
+    panel.innerHTML = items.map(n=>`<button type="button" class="navbtn" role="menuitem" data-view="${n.id}" aria-current="${n.id===activeView}"><span class="nav-ic">${ICONS[n.icon]}</span><span class="nav-tx">${esc(n.label)}</span></button>`).join('');
+  }
   document.body.appendChild(panel);
   panel.style.left = (sr.right + 8) + 'px';
-  const maxTop = Math.max(8, window.innerHeight - panel.offsetHeight - 8);
-  panel.style.top = Math.min(Math.max(8, r.top), maxTop) + 'px';
+  navFlyClamp(panel, r.top);
   navFlyOpen = groupId; btn.setAttribute('aria-expanded','true'); btn.classList.add('fly-open');
   document.querySelectorAll('.sb-tip').forEach(t=>t.classList.remove('on'));
   requestAnimationFrame(()=>panel.classList.add('on'));
   if (focusFirst){ const list = [...panel.querySelectorAll('.navbtn')]; (list.find(b=>b.getAttribute('aria-current')==='true') || list[0]).focus(); }
+}
+function navFlyClamp(panel, top){
+  if (top == null) top = parseFloat(panel.style.top) || 8;
+  const maxTop = Math.max(8, window.innerHeight - panel.offsetHeight - 8);
+  panel.style.top = Math.min(Math.max(8, top), maxTop) + 'px';
+}
+// step 18: Productivity panel = warehouse tabs (A|B) + that warehouse's list. B = coming soon, no data.
+function prodFlyHtml(whs, wh){
+  const label = {A:'คลัง A', B:'คลัง B'};
+  const head = whs.length > 1
+    ? `<div class="nfp-tabs" role="tablist" aria-label="เลือกคลัง">${whs.map(w=>`<button type="button" role="tab" class="nfp-tab" data-prod-tab="${w}" id="nfpTab${w}" aria-selected="${w===wh}" aria-controls="nfpList" tabindex="${w===wh?0:-1}">${label[w]}</button>`).join('')}</div>`
+    : `<div class="nfp-head">${label[wh]}</div>`;
+  let list;
+  if (wh === 'A'){
+    const topics = (window.Productivity && window.Productivity.TOPICS) || [];
+    list = topics.map(t=>`<button type="button" class="navbtn" data-view="productivity" data-prod-wh="A" data-prod-topic="${esc(t.id)}"><span class="nav-tx">${esc(t.label)}</span></button>`).join('');
+  } else {
+    const depts = productivityDeptsB();
+    list = depts.length
+      ? depts.map(d=>`<button type="button" class="navbtn" data-view="productivity" data-prod-wh="B" data-prod-dept="${esc(d.code)}"><span class="nav-tx">${esc(d.name)}</span><span class="nfp-soon">เร็วๆ นี้</span></button>`).join('')
+      : `<p class="nfp-empty">ยังไม่มีแผนก</p>`;
+  }
+  return `${head}<div class="nfp-list" id="nfpList"${whs.length>1?` role="tabpanel" aria-labelledby="nfpTab${wh}"`:''}>${list}</div>`;
+}
+function prodFlyTab(panel, wh, focus){
+  const whs = productivityWhList(); if (!whs.includes(wh)) return;
+  panel.dataset.wh = wh; panel.innerHTML = prodFlyHtml(whs, wh); navFlyClamp(panel);
+  if (focus){ const t = panel.querySelector(`[data-prod-tab="${wh}"]`); if (t) t.focus(); }
 }
 function toggleNavFlyout(groupId, focusFirst){ if (navFlyOpen === groupId) closeNavFlyout(false); else openNavFlyout(groupId, focusFirst); }
 function navFlyKey(e){
@@ -564,6 +610,12 @@ function navFlyKey(e){
   const modalOpen = [...document.querySelectorAll('.modal, [role="dialog"]')].some(m=>!m.hidden && m.offsetParent !== null);
   if (e.key === 'Escape'){ if (modalOpen) return false; e.preventDefault(); e.stopImmediatePropagation(); closeNavFlyout(true); return true; }
   if (!panel.contains(e.target)) return false;
+  const tab = e.target.closest('[data-prod-tab]');
+  if (tab && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')){
+    e.preventDefault(); const tabs = [...panel.querySelectorAll('[data-prod-tab]')], i = tabs.indexOf(tab), d = e.key === 'ArrowRight' ? 1 : -1;
+    prodFlyTab(panel, tabs[(i + d + tabs.length) % tabs.length].dataset.prodTab, true); return true;
+  }
+  if (tab && e.key === 'ArrowDown'){ e.preventDefault(); const first = panel.querySelector('.navbtn'); if (first) first.focus(); return true; }
   const list = [...panel.querySelectorAll('.navbtn')], i = list.indexOf(document.activeElement);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); const d = e.key === 'ArrowDown' ? 1 : -1; list[(i + d + list.length) % list.length].focus(); return true; }
   if (e.key === 'ArrowLeft' || (e.key === 'Tab' && ((e.shiftKey && i === 0) || (!e.shiftKey && i === list.length - 1)))){ e.preventDefault(); closeNavFlyout(true); return true; }
@@ -573,7 +625,13 @@ document.addEventListener('keydown', navFlyKey, true);
 document.addEventListener('click', e=>{
   if (!navFlyOpen) return;
   const panel = navFlyPanel();
-  if (panel && panel.contains(e.target)){ if (e.target.closest('[data-view]')) setTimeout(()=>closeNavFlyout(false), 0); return; }
+  if (panel && panel.contains(e.target)){
+    const tab = e.target.closest('[data-prod-tab]');
+    if (tab){ prodFlyTab(panel, tab.dataset.prodTab, false); return; }   // tab switch keeps the panel open
+    const pick = e.target.closest('[data-prod-wh]');
+    if (pick) prodNav = {wh: pick.dataset.prodWh, topic: pick.dataset.prodTopic || '', dept: pick.dataset.prodDept || ''};
+    if (e.target.closest('[data-view]')) setTimeout(()=>closeNavFlyout(false), 0); return;
+  }
   if (!e.target.closest('[data-nav-flyout]')) closeNavFlyout(false);
 }, true);
 window.addEventListener('resize', ()=>closeNavFlyout(false));
@@ -599,8 +657,8 @@ function renderNav(){
       const cur = g.items.some(n=>n.id===activeView);
       return `
   <div class="nav-group nav-group-fly" data-nav-group-box="${g.id}">
-    <button type="button" class="navbtn ng-flybtn${cur ? ' has-current' : ''}" data-nav-flyout="${g.id}" data-tip="${esc(g.label)}: ${esc(g.items.map(n=>n.label).join(', '))}" aria-haspopup="menu" aria-expanded="false" aria-controls="navFlyout" aria-label="${esc(g.label)}">
-      <span class="nav-ic">${ICONS.queue}</span><span class="nav-tx">${esc(g.label)}</span><span class="ng-short">${esc(g.short)}</span><span class="ng-chev">${ICONS.chevron}</span>
+    <button type="button" class="navbtn ng-flybtn${cur ? ' has-current' : ''}" data-nav-flyout="${g.id}" data-tip="${esc(g.label)}: ${esc(g.items.map(n=>n.label).join(', '))}" aria-haspopup="${g.id==='productivity' ? 'dialog' : 'menu'}" aria-expanded="false" aria-controls="navFlyout" aria-label="${esc(g.label)}">
+      <span class="nav-ic">${ICONS[g.id==='productivity' ? 'dash' : 'queue']}</span><span class="nav-tx">${esc(g.label)}</span><span class="ng-short">${esc(g.short)}</span><span class="ng-chev">${ICONS.chevron}</span>
     </button>
   </div>`;
     }
@@ -801,7 +859,13 @@ function goView(id){
   if (id==='tasks') refreshTasksAdmin().then(render);
   if (id==='employees'){ allJobsStale = true; refreshEmployeesAll().then(render); }
   if (id==='record') { searchTerm=''; const si=document.getElementById('searchInput'); if(si)si.value=''; renderRecordPage(); }
-  if (id==='productivity' && window.Productivity) window.Productivity.mount(sb, profile, canSeeProductivity());
+  if (id==='productivity' && window.Productivity){
+    // step 18: the mount guard gets the allowed warehouses; a B-only user can never load A data
+    const whs = productivityWhList();
+    const wh = whs.includes(prodNav.wh) ? prodNav.wh : whs[0];
+    window.Productivity.mount(sb, profile, {whs, wh, topic: wh==='A' ? prodNav.topic : '', dept: prodNav.dept, depts: productivityDeptsB()});
+    prodNav = {wh, topic:'', dept:''};
+  }
   render();
 }
 

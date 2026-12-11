@@ -1292,3 +1292,11 @@ html.sb-rail .ng-flybtn .ng-chev{position:absolute;right:4px;top:50%;margin:-7px
 .ng-head .ng-chev{display:none;}
 .ng-head{cursor:default;}
 .ng-items[hidden]{display:flex;flex-direction:column;gap:2px;}
+
+/* step 18: Productivity flyout, warehouse tabs A|B */
+.nav-fly-prod .nfp-tabs{display:flex;gap:4px;padding:2px 2px 6px;border-bottom:1px solid var(--line,#e5e7eb);margin-bottom:4px}
+.nav-fly-prod .nfp-tab{flex:1;padding:6px 8px;border:0;border-radius:8px;background:transparent;font:inherit;font-weight:600;cursor:pointer;color:inherit}
+.nav-fly-prod .nfp-tab[aria-selected="true"]{background:var(--signal,#2563eb);color:#fff}
+.nav-fly-prod .nfp-head{padding:6px 10px;font-weight:700}
+.nav-fly-prod .nfp-soon{margin-left:auto;font-size:11px;opacity:.7}
+.nav-fly-prod .nfp-empty{margin:6px 10px;font-size:13px;opacity:.7}

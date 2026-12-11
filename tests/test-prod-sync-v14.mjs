@@ -221,4 +221,20 @@ const SHEETS = {
   for (const m of sql.matchAll(/delete from [^;]+;/gi)) assert.match(m[0], /where/i, 'DELETE without WHERE: ' + m[0]);
   ok('r1: real db_rows only, busy silent, stall_check caller, deploy copy synced, SQL guards + DELETE WHERE');
 }
+// 9) r2: B1 count unavailable -> next run re-commits (not unchanged); S1 stock sheet_rows deduped
+{
+  let withCount = false;
+  const env = makeEnv({ sheets: SHEETS, server: (p) => (p.action === 'commit' ? [200, withCount ? { ok: true, db_rows: p.row_count } : { ok: true }] : okServer(p)) });
+  assert.equal(env.api.syncTop10().error_code, 'db_count_unavailable');
+  assert.equal(env.props.has('hash_top10_daily'), false, 'hash not saved without DB count');
+  const again = env.api.syncTop10();
+  assert.notEqual(again.status, 'unchanged', 'next run must re-commit');
+  withCount = true;
+  assert.equal(env.api.syncTop10().status, 'ok'); assert.equal(env.api.syncTop10().status, 'unchanged');
+  const dupSheets = { ...SHEETS, 'Stock Remaining': [...SHEETS['Stock Remaining'], SHEETS['Stock Remaining'][1]] };
+  const env2 = makeEnv({ sheets: dupSheets, server: okServer });
+  const o = env2.api.syncStock();
+  assert.equal(o.sheet_rows, 1, 'stock sheet_rows counts distinct (snapshot_date,item_code)');
+  ok('r2: B1 no hidden unchanged after missing count; S1 stock dedupe count');
+}
 console.log(`\n${passed} checks passed`);

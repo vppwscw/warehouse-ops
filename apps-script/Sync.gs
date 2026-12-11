@@ -124,6 +124,10 @@ function prodSyncTab(ctx,sheet){
   ctx.stage='L2';t=Date.now();
   let rows=values.map(row=>prodNormalizeRow(tab,row)).filter(row=>!row._blank).map(row=>{delete row._blank;return row;});
   ctx.sheetRows=rows.length; // non-blank key rows in the sheet
+  if(tab.key==='stock_remaining'){ // r2 S1: DB keeps one row per (snapshot_date,item_code); count the sheet the same way
+    const keys=new Set(rows.map(r=>String(r.snapshot_date)+'|'+String(r.item_code??'')));
+    log.duplicate_keys=rows.length-keys.size;ctx.sheetRows=keys.size;
+  }
   if(!rows.length) return prodFinish(ctx,{status:'skipped_health',stage:'L2',error_code:'empty_snapshot',sheet_rows:0});
   const health=prodHealth(tab,rows);
   if(!health.ok) return prodFinish(ctx,{status:'skipped_health',stage:'L2',error_code:health.reason});
@@ -156,10 +160,12 @@ function prodSyncTab(ctx,sheet){
   ctx.stage='L4';
   const result=prodRequestCounted(ctx,{action:'commit',sync_id:resume.sync_id,tab:tab.key,chunk_count:chunks.length,row_count:rows.length,tab_hash:hash});
   if(!result||result.ok!==true){ctx.errorCode=String(result&&(result.skipped_reason||result.error)||'commit_not_ok');throw new Error('commit_not_ok_'+tab.key);}
-  props.setProperty(hashKey,hash);props.deleteProperty(resumeKey);
+  props.deleteProperty(resumeKey); // committed: stage rows are gone, never resume this sync_id
   // r1 A: db_rows must be the real count from the DB; no fallback to rows sent.
+  // r2 B1: save the hash only after a valid DB count, so a missing count re-commits next run (never hidden as unchanged).
   const dbRows=Number(result.db_rows);
-  if(result.db_rows==null||!Number.isInteger(dbRows)||dbRows<0) return prodFinish(ctx,{status:'partial',stage:'L4',sync_id:resume.sync_id,next_seq:0,sent_rows:rows.length,error_code:'db_count_unavailable'});
+  if(result.db_rows==null||!Number.isInteger(dbRows)||dbRows<0){props.deleteProperty(hashKey);return prodFinish(ctx,{status:'partial',stage:'L4',sync_id:resume.sync_id,next_seq:0,sent_rows:rows.length,error_code:'db_count_unavailable'});}
+  props.setProperty(hashKey,hash);
   const out=prodFinish(ctx,{status:'ok',stage:'L5',sync_id:resume.sync_id,next_seq:0,sent_rows:rows.length,db_rows:dbRows});
   if(tab.key==='overview') prodStallCheck(ctx); // r1 E: DB stall check caller (in case pg_cron is not installed)
   return out;

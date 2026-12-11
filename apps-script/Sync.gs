@@ -21,13 +21,13 @@ const PROD_RESUME_TTL_MS = 2 * 3600000; // stage rows expire after 2 h on the se
 const PROD_ERROR_PAUSE_MS = 3600000;
 const PROD_RETRY_WAIT_MS = [2000, 5000, 10000];
 const PROD_REQUIRED_KEYS = {overview:['date'],actual_receive:['container','date_actual'],receive_location:['work_date'],top10_daily:['received_date'],stock_remaining:['snapshot_date','item_code']};
-// names: first matching alias wins. TODO(step13): confirm the real Actual Receive tab name with the user (listTabs()).
+// names: matched trimmed + case-insensitive (live sheet has trailing spaces, e.g. 'Actual Receive '). Confirmed by listTabs() 12-12-2026 (step 17).
 const PROD_TABS = [
   {names:['OVERVIEW DATA'], key:'overview', fn:'syncOverview', minutes:5, start:1, width:16, fields:['date','containers','units','containers_wms','units_wms','hours_container','headcount','pick_units','pick_minutes','pick_do','pick_do_minutes','putaway_units','putaway_minutes','putaway_ot_units','putaway_ot_minutes','on_hand'], dates:[0], numbers:[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]},
-  {names:['Actual Receive ','Actual Receive','ACTUAL RECEIVE'], key:'actual_receive', fn:'syncActualReceive', minutes:10, start:1, width:11, fields:['container','date_wms','total_time','hours','units','model','date_actual','headcount','time_type','gate','used_8hrs'], dates:[1,6], numbers:[3,4,7,10]},
-  {names:['Receive Location','Receive Location ','RECEIVE LOCATION'], key:'receive_location', fn:'syncReceiveLocation', minutes:10, start:1, width:18, fields:['work_date','item_code','description','brand','quantity','model','lpn','vin','container','start_time','end_time','date_wh','minute_value','minute_edit','location_put','edit_loc','within_distance','time_type'], dates:[0,11], numbers:[4,13,16]},
-  {names:['Top 10 Receive','Top 10 Receive '], key:'top10_daily', fn:'syncTop10', minutes:10, start:1, width:4, fields:['received_date','model','brand','quantity'], dates:[0], numbers:[3], aggregate:true},
-  {names:['Stock Remaining','Stock Remaining '], key:'stock_remaining', fn:'syncStock', minutes:60, start:26, width:6, fields:['snapshot_date','item_code','unit_stock','brand','deduct_order','model'], dates:[0], numbers:[2,4]}
+  {names:['Actual Receive'], key:'actual_receive', fn:'syncActualReceive', minutes:10, start:1, width:11, fields:['container','date_wms','total_time','hours','units','model','date_actual','headcount','time_type','gate','used_8hrs'], dates:[1,6], numbers:[3,4,7,10]},
+  {names:['Receive Location'], key:'receive_location', fn:'syncReceiveLocation', minutes:10, start:1, width:18, fields:['work_date','item_code','description','brand','quantity','model','lpn','vin','container','start_time','end_time','date_wh','minute_value','minute_edit','location_put','edit_loc','within_distance','time_type'], dates:[0,11], numbers:[4,13,16]},
+  {names:['Top 10 Receive'], key:'top10_daily', fn:'syncTop10', minutes:10, start:1, width:4, fields:['received_date','model','brand','quantity'], dates:[0], numbers:[3], aggregate:true},
+  {names:['Stock Remaining'], key:'stock_remaining', fn:'syncStock', minutes:60, start:26, width:6, fields:['snapshot_date','item_code','unit_stock','brand','deduct_order','model'], dates:[0], numbers:[2,4]}
 ];
 
 // ---- Entry points: one per tab, each on its own trigger ----
@@ -61,7 +61,8 @@ function prodNewTrigger(tab){
 function listTabs(){const names=SpreadsheetApp.getActiveSpreadsheet().getSheets().map(s=>s.getName());console.log(JSON.stringify(names));return names;}
 
 function prodTabByKey(key){const tab=PROD_TABS.find(t=>t.key===key);if(!tab)throw new Error('unknown_tab_'+key);return tab;}
-function prodFindSheet(ss,tab){for(const name of tab.names){const s=ss.getSheetByName(name);if(s)return s;}return null;}
+function prodTabNorm(n){return String(n==null?'':n).replace(/\s+/g,' ').trim().toLowerCase();}
+function prodFindSheet(ss,tab){for(const name of tab.names){const s=ss.getSheetByName(name);if(s)return s;}const want=tab.names.map(prodTabNorm);return ss.getSheets().find(s=>want.includes(prodTabNorm(s.getName())))||null;}
 
 /** One tab run: own lock, own state, status written at start and end (also on failure). */
 function prodRunTab(key){

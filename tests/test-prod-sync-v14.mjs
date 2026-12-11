@@ -195,7 +195,8 @@ const SHEETS = {
 // 7) cache bump + mojibake scan
 {
   const erp = readFileSync(new URL('erp.html', ROOT), 'utf8'); const sw = readFileSync(new URL('sw.js', ROOT), 'utf8');
-  assert.match(erp, /productivity\.js\?v=4/); assert.match(erp, /productivity\.css\?v=4/); assert.match(erp, /id="prodStall"/); assert.match(sw, /VERSION = 'v26'/);
+  const ver = re => Number((erp.match(re) || [])[1] || 0); // version-agnostic: at least the step 14 bump
+  assert.ok(ver(/productivity\.js\?v=(\d+)/) >= 4); assert.ok(ver(/productivity\.css\?v=(\d+)/) >= 4); assert.match(erp, /id="prodStall"/); assert.ok(Number((sw.match(/VERSION = 'v(\d+)'/) || [])[1] || 0) >= 26);
   const files = ['apps-script/Sync.gs', 'js/productivity.js', 'erp.html', 'css/productivity.css', 'supabase/functions/prod-ingest/index.ts', 'sql/2026-12-11-productivity-sync-v14.sql'];
   for (const f of files) { const s = readFileSync(new URL(f, ROOT), 'utf8'); assert.ok(!/�|à¸|à¹|Ã.|â€/.test(s), 'mojibake in ' + f); }
   ok('cache bump v4/v26 + 0 mojibake in 5 files');

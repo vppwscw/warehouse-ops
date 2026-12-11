@@ -45,13 +45,13 @@
   const fmtOrDash=v=>v==null?'-':fmt(v);
   // Topic tree (step12-topic-map.md). ready=false -> "coming soon" (no synced data yet).
   const TOPICS=[
-    {id:'overview',label:'OVERVIEW',subs:[{id:'overall',label:'Overall',ready:true},{id:'productivity',label:'Productivity',ready:true},{id:'daily',label:'Daily',ready:true}]},
-    {id:'receive',label:'RECEIVE',subs:[{id:'wms',label:'WMS',ready:true},{id:'wha',label:'WH-A',ready:true},{id:'location',label:'LOCATION',ready:true},{id:'top10',label:'Top 10',ready:true}]},
-    {id:'transport',label:'TRANSPORT',subs:[{id:'in_wms',label:'IN · IMPORT WMS',ready:true},{id:'in_wha',label:'IN · IMPORT WH-A'},{id:'in_status',label:'IN · IMPORT STATUS'},{id:'out_wms',label:'OUT · EXPORT WMS'},{id:'out_wha',label:'OUT · EXPORT WH-A'}]},
-    {id:'qc',label:'QC & RETURN',subs:[{id:'return',label:'Return'},{id:'issues',label:'ISSUES Quantity'},{id:'truck',label:'Truck Inspection'}]},
-    {id:'pick',label:'PICK',subs:[{id:'daily',label:'ภาพรวมรายวัน',ready:true},{id:'newpl',label:'NEW PL'},{id:'newpl_loc',label:'NEW PL Location'},{id:'lockdo',label:'LOCK DO'},{id:'dolock_loc',label:'DO-LOCK Location'}]},
-    {id:'putaway',label:'PUTAWAY',subs:[{id:'daily',label:'ภาพรวมรายวัน',ready:true},{id:'exot',label:'Excl OT'},{id:'ot',label:'OT'},{id:'txn',label:'Transaction'},{id:'loc',label:'Location'}]},
-    {id:'stock',label:'STOCK',subs:[{id:'remaining',label:'Stock Remaining',ready:true},{id:'aging',label:'Aging Stock'}]}
+    {id:'overview',label:'OVERVIEW',sources:['overview','actual_receive'],icon:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',subs:[{id:'overall',label:'Overall',cap:'ภาพรวมทั้งคลัง',ready:true},{id:'productivity',label:'Productivity',cap:'ประสิทธิภาพต่อชั่วโมง',ready:true},{id:'daily',label:'Daily',cap:'ยอดรายวัน',ready:true}]},
+    {id:'receive',label:'RECEIVE',sources:['actual_receive','receive_location','top10_daily'],icon:'M12 3v11m-4-4 4 4 4-4M4 16v4h16v-4',subs:[{id:'wms',label:'WMS',cap:'รับเข้าจาก WMS',ready:true},{id:'wha',label:'WH-A',cap:'รับเข้าคลัง A',ready:true},{id:'location',label:'LOCATION',cap:'ตำแหน่งรับสินค้า',ready:true},{id:'top10',label:'Top 10',cap:'รุ่นรับมากสุด',ready:true}]},
+    {id:'transport',label:'TRANSPORT',sources:['actual_receive'],icon:'M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 100-.1M17 19a2 2 0 100-.1',subs:[{id:'in_wms',label:'IN · IMPORT WMS',cap:'ขาเข้าจาก WMS',ready:true},{id:'in_wha',label:'IN · IMPORT WH-A',cap:'ขาเข้าคลัง A'},{id:'in_status',label:'IN · IMPORT STATUS',cap:'สถานะขาเข้า'},{id:'out_wms',label:'OUT · EXPORT WMS',cap:'ขาออกจาก WMS'},{id:'out_wha',label:'OUT · EXPORT WH-A',cap:'ขาออกคลัง A'}]},
+    {id:'qc',label:'QC & RETURN',sources:[],icon:'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5',subs:[{id:'return',label:'Return',cap:'สินค้าตีกลับ'},{id:'issues',label:'ISSUES Quantity',cap:'จำนวนที่พบปัญหา'},{id:'truck',label:'Truck Inspection',cap:'ตรวจรถขนส่ง'}]},
+    {id:'pick',label:'PICK',sources:['overview'],icon:'M4 5h3l2 10h9l2-7H8M10 20h.1M17 20h.1',subs:[{id:'daily',label:'ภาพรวมรายวัน',cap:'สรุปการหยิบ',ready:true},{id:'newpl',label:'NEW PL',cap:'รายการ PL ใหม่'},{id:'newpl_loc',label:'NEW PL Location',cap:'ตำแหน่ง PL ใหม่'},{id:'lockdo',label:'LOCK DO',cap:'รายการล็อก DO'},{id:'dolock_loc',label:'DO-LOCK Location',cap:'ตำแหน่ง DO ที่ล็อก'}]},
+    {id:'putaway',label:'PUTAWAY',sources:['overview'],icon:'M12 14V3m-4 4 4-4 4 4M4 12v8h16v-8',subs:[{id:'daily',label:'ภาพรวมรายวัน',cap:'สรุปการจัดเก็บ',ready:true},{id:'exot',label:'Excl OT',cap:'ไม่รวมล่วงเวลา'},{id:'ot',label:'OT',cap:'ช่วงล่วงเวลา'},{id:'txn',label:'Transaction',cap:'รายการเคลื่อนไหว'},{id:'loc',label:'Location',cap:'ตำแหน่งจัดเก็บ'}]},
+    {id:'stock',label:'STOCK',sources:['stock_remaining'],icon:'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',subs:[{id:'remaining',label:'Stock Remaining',cap:'สต็อกคงเหลือ',ready:true},{id:'aging',label:'Aging Stock',cap:'อายุสต็อก'}]}
   ];
   function findSub(topicId,subId){const t=TOPICS.find(x=>x.id===topicId)||TOPICS[0];const s=t.subs.find(x=>x.id===subId)||t.subs[0];return {t,s};}
   function barChart(rows,labelOf,series,aria){
@@ -141,10 +141,38 @@
     'putaway|daily':putawayDaily,
     'stock|remaining':stockRemaining
   };
-  function renderTopicBar(topicId,subId){
+  const LAMP={ok:'ต่ออยู่',warn:'ต่อไม่ครบ',bad:'ไม่ต่อ',off:'ยังไม่ต่อ'};
+  /** Status rows for one page's own tabs only. health = syncHealth() result, null = status not readable. */
+  function pageSources(topicId,health){
+    return findSub(topicId).t.sources.map(tab=>{
+      const h=(health||[]).find(x=>x.tab===tab);
+      const level=!h?'off':h.level==='red'?'bad':h.level==='amber'?'warn':'ok';
+      return {tab,label:SYNC_TAB_LABEL[tab]||tab,level,text:h?LAMP[level]:'ตรวจสถานะไม่ได้',reason:h?h.reason:'',lastOk:h?h.lastOk:null,matchPct:h?h.matchPct:null};
+    });
+  }
+  /** One light per page: red > orange > unknown (grey) > green; no source = grey. */
+  function pageLevel(topicId,health){
+    const list=pageSources(topicId,health).map(x=>x.level);
+    if(!list.length)return {level:'off',text:'ยังไม่มีแหล่งข้อมูล'};
+    if(list.includes('bad'))return {level:'bad',text:LAMP.bad};
+    if(list.includes('warn'))return {level:'warn',text:LAMP.warn};
+    if(list.every(x=>x==='ok'))return {level:'ok',text:LAMP.ok};
+    if(list.every(x=>x==='off'))return {level:'off',text:'ตรวจสถานะไม่ได้'};
+    return {level:'warn',text:LAMP.warn};
+  }
+  const dot=level=>`<span class="prod-dot ${level}" aria-hidden="true"></span>`;
+  function renderSources(topicId,health){
+    const list=pageSources(topicId,health);
+    if(!list.length)return `<div class="prod-src">${dot('off')}<div><b>ยังไม่มีแหล่งข้อมูล</b></div></div>`;
+    return list.map(x=>{
+      const detail=[x.reason,x.lastOk?`อัปเดตล่าสุด ${new Date(x.lastOk).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})}`:'',x.matchPct==null||x.level==='ok'?'':`ครบ ${fmt(x.matchPct)}%`].filter(Boolean).join(' · ');
+      return `<div class="prod-src">${dot(x.level)}<div><b>${esc(x.label)}</b> · ${esc(x.text)}${detail?`<small>${esc(detail)}</small>`:''}</div></div>`;
+    }).join('');
+  }
+  function renderTopicBar(topicId,subId,health){
     const {t,s}=findSub(topicId,subId);
-    const topics=TOPICS.map(x=>`<button type="button" role="tab" class="prod-topic${x.id===t.id?' active':''}" data-prod-topic="${esc(x.id)}" aria-selected="${x.id===t.id}">${esc(x.label)}</button>`).join('');
-    const subs=t.subs.map(x=>`<button type="button" class="prod-sub${x.id===s.id?' active':''}${x.ready?'':' soon'}" data-prod-sub="${esc(x.id)}" aria-pressed="${x.id===s.id}">${esc(x.label)}${x.ready?'':'<small>เร็วๆ นี้</small>'}</button>`).join('');
+    const topics=TOPICS.map(x=>{const l=pageLevel(x.id,health);return `<button type="button" class="prod-topic${x.id===t.id?' active':''}" data-prod-topic="${esc(x.id)}"${x.id===t.id?' aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${x.icon}"/></svg><span class="prod-name">${esc(x.label)}</span><span class="prod-dot ${l.level}" role="img" aria-label="${esc(l.text)}" title="${esc(l.text)}"></span></button>`;}).join('');
+    const subs=`<div class="prod-subs-title">${esc(t.label)}</div>`+t.subs.map(x=>`<button type="button" class="prod-sub${x.id===s.id?' active':''}${x.ready?'':' soon'}" data-prod-sub="${esc(x.id)}" aria-pressed="${x.id===s.id}">${esc(x.label)}<small>${esc(x.cap)}${x.ready?'':' · เร็วๆ นี้'}</small></button>`).join('');
     return {topics,subs};
   }
   function renderPage(topicId,subId,d){
@@ -166,22 +194,28 @@
       return {tab:r.tab,label:SYNC_TAB_LABEL[r.tab]||r.tab,level,reason,lastOk:Number.isFinite(ok)?ok:null,matchPct:r.match_pct==null?null:Number(r.match_pct)};
     });
   }
-  function renderSyncBanner(rows,now){
-    const bad=syncHealth(rows,now).filter(h=>h.level!=='ok');if(!bad.length)return '';
-    const level=bad.some(h=>h.level==='red')?'red':'amber';
-    const items=bad.map(h=>`<li><b>${esc(h.label)}</b>: ${esc(h.reason)} · อัปเดตล่าสุด ${h.lastOk?esc(new Date(h.lastOk).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})):'-'}${h.matchPct==null?'':` · ครบ ${esc(fmt(h.matchPct))}%`}</li>`).join('');
-    return `<div class="prod-stall prod-stall-${level}" role="alert"><strong>${level==='red'?'การดึงข้อมูลหยุดชะงัก':'การดึงข้อมูลมีปัญหาบางแท็บ'}</strong><ul>${items}</ul></div>`;
+  function renderStatus(){
+    const {t,s}=findSub(state.topic,state.sub);
+    const bar=renderTopicBar(t.id,s.id,state.health),l=pageLevel(t.id,state.health);
+    if($('prodTopics'))$('prodTopics').innerHTML=bar.topics;
+    if($('prodSubs'))$('prodSubs').innerHTML=bar.subs;
+    if($('prodCrumb'))$('prodCrumb').textContent=`${WH_LABEL[state.wh]} / ${t.label} / ${s.label}`;
+    if($('prodTitle'))$('prodTitle').textContent=s.label;
+    if($('prodLamp')){$('prodLamp').className=`prod-lamp ${l.level}`;$('prodLamp').innerHTML=`${dot(l.level)}${esc(l.text)}`;}
+    if($('prodPop'))$('prodPop').innerHTML=renderSources(t.id,state.health);
   }
+  function closePop(){const pop=$('prodPop');if(pop)pop.hidden=true;$('prodLamp')?.setAttribute?.('aria-expanded','false');}
   async function loadSyncStatus(signal){
-    const node=$('prodStall');if(!node||!state.sb)return;
+    if(!state.sb)return;
+    let health=null;
     try{
       const res=await state.sb.from('prod_sync_status').select('tab,status,last_run_at,last_ok_at,expected_interval_min,match_pct').abortSignal(signal);
-      if(res.error||signal.aborted){if(!signal.aborted)node.innerHTML='';return;} // table not migrated yet: no banner, page still works
-      if(state.wh!=='A'){node.innerHTML='';return;}
-      node.innerHTML=renderSyncBanner(res.data||[],new Date());
-    }catch(_){node.innerHTML='';}
+      if(!res.error)health=syncHealth(res.data||[],new Date()); // table not migrated yet: grey lights, page still works
+    }catch(_){}
+    if(signal.aborted)return;
+    state.health=health;renderStatus();
   }
-  let state={sb:null,profile:null,controller:null,loadId:0,range:null,data:null,topic:'overview',sub:'overall',bound:false,wh:'A',whs:[],depts:[],dept:''};
+  let state={sb:null,profile:null,controller:null,loadId:0,range:null,data:null,topic:'overview',sub:'overall',bound:false,wh:'A',whs:[],depts:[],dept:'',health:null};
   async function selectAll(sb,tableName,dateKey,from,to,signal,extra){
     const result=[];
     for(let start=0;;start+=PAGE){
@@ -201,9 +235,7 @@
   }
   function renderView(){
     const {t,s}=findSub(state.topic,state.sub);state.topic=t.id;state.sub=s.id;
-    const bar=renderTopicBar(t.id,s.id);
-    if($('prodTopics'))$('prodTopics').innerHTML=bar.topics;
-    if($('prodSubs'))$('prodSubs').innerHTML=bar.subs;
+    renderStatus();
     if($('prodBody'))$('prodBody').innerHTML=renderPage(t.id,s.id,state.data);
   }
   async function load(bypass){
@@ -247,8 +279,11 @@
     $('prodRefresh')?.addEventListener('click',()=>load(true));
     ['prodFrom','prodTo'].forEach(id=>$(id)?.addEventListener('change',()=>load(false)));
     document.querySelectorAll('[data-prod-range]').forEach(btn=>btn.addEventListener('click',()=>{const r=rangePreset(btn.dataset.prodRange);$('prodFrom').value=r.from;$('prodTo').value=r.to;load(false);}));
-    $('prodTopics')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-topic]');if(!b)return;state.topic=b.dataset.prodTopic;state.sub='';renderView();});
-    $('prodSubs')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-sub]');if(!b)return;state.sub=b.dataset.prodSub;renderView();});
+    $('prodTopics')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-topic]');if(!b)return;state.topic=b.dataset.prodTopic;state.sub='';closePop();renderView();});
+    $('prodSubs')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-sub]');if(!b)return;state.sub=b.dataset.prodSub;closePop();renderView();});
+    $('prodLamp')?.addEventListener('click',()=>{const pop=$('prodPop');if(!pop)return;pop.hidden=!pop.hidden;$('prodLamp').setAttribute('aria-expanded',String(!pop.hidden));});
+    document.addEventListener?.('click',e=>{if(!e.target.closest?.('#prodLamp,#prodPop'))closePop();});
+    document.addEventListener?.('keydown',e=>{if(e.key==='Escape')closePop();});
     $('prodWh')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-wh]');if(b)setWh(b.dataset.prodWh);});
     $('prodWh')?.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;const i=state.whs.indexOf(state.wh),d=e.key==='ArrowRight'?1:-1;e.preventDefault();setWh(state.whs[(i+d+state.whs.length)%state.whs.length]);$('prodWh')?.querySelector('[aria-selected="true"]')?.focus();});
     $('prodBody')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-dept]');if(!b||state.wh!=='B')return;state.dept=b.dataset.prodDept;$('prodBody').innerHTML=renderComingSoon(state.depts,state.dept);});
@@ -271,8 +306,8 @@
   function showA(on){
     const view=$('view-productivity');
     view?.querySelector('.prod-toolbar')?.toggleAttribute('hidden',!on);
-    ['prodStall','prodTopics','prodSubs'].forEach(id=>{const n=$(id);if(n)n.hidden=!on;});
-    if(!on&&$('prodStall'))$('prodStall').innerHTML='';
+    ['prodHead','prodTopics','prodSubs'].forEach(id=>{const n=$(id);if(n)n.hidden=!on;});
+    closePop();
   }
   function renderWh(){
     const chips=$('prodWh');if(chips){chips.innerHTML=renderWhChips(state.whs,state.wh);chips.hidden=!chips.innerHTML;}
@@ -303,5 +338,5 @@
     if(!$('prodFrom').value){const r=rangePreset('month');$('prodFrom').value=r.from;$('prodTo').value=r.to;}
     load(false);
   }
-  return {mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,renderSyncBanner,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
+  return {mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,pageSources,pageLevel,renderSources,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
 });

@@ -3,7 +3,11 @@
 // - Same-origin static files (css/js/assets): served from cache, refreshed in the background.
 // - Anything cross-origin (Supabase API, CDN, fonts) is never touched here.
 // Bump VERSION to drop old caches after a big change.
+<<<<<<< HEAD
 const VERSION = 'v25';
+=======
+const VERSION = 'v23';
+>>>>>>> 673b1a2 (feat(productivity): per-tab sync v14 (own triggers/state, resumable chunks, status every run, retry x3) + stall banner)
 const CACHE = 'skill-matrix-' + VERSION;
 const PRECACHE = [
   './auth/login',

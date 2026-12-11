@@ -19,7 +19,7 @@
 <script src="js/sidebar-init.js?v=2"></script>
 <link rel="stylesheet" href="css/admin.css?v=107">
 <link rel="stylesheet" href="css/erp-v10.css?v=2">
-<link rel="stylesheet" href="css/productivity.css?v=3">
+<link rel="stylesheet" href="css/productivity.css?v=4">
 </head>
 <body>
 
@@ -126,6 +126,7 @@
         <span class="prod-toolbar-spacer"></span><span id="prodFresh" class="prod-fresh">รอข้อมูล</span>
         <button type="button" id="prodRefresh" class="btn-sm primary">↻ รีเฟรช</button>
       </div>
+      <div id="prodStall" class="prod-stall-wrap"></div>
       <div id="prodState" class="prod-state" role="status" aria-live="polite"></div>
       <div id="prodContent" class="prod-content" hidden>
         <nav class="prod-topics" id="prodTopics" role="tablist" aria-label="หัวข้อ Productivity"></nav>
@@ -549,7 +550,12 @@
   .record-create button{min-height:40px}
 }
 </style>
+<<<<<<< HEAD
 <script src="js/productivity.js?v=3"></script>
 <script src="js/admin.js?v=126"></script>
+=======
+<script src="js/productivity.js?v=4"></script>
+<script src="js/admin.js?v=124"></script>
+>>>>>>> 673b1a2 (feat(productivity): per-tab sync v14 (own triggers/state, resumable chunks, status every run, retry x3) + stall banner)
 </body>
 </html>

@@ -152,6 +152,34 @@
     if(!s.ready||!fn)return soon(t,s);
     return d?fn(d):'';
   }
+  const SYNC_TAB_LABEL={overview:'Overview',actual_receive:'Actual Receive',receive_location:'Receive Location',top10_daily:'Top 10 Receive',stock_remaining:'Stock Remaining'};
+  /** Per-tab sync health from prod_sync_status. red = stalled, amber = partial/error/missing, ok = fine. */
+  function syncHealth(rows,now){
+    const t=now instanceof Date?now.getTime():Number(now)||Date.now();
+    return (rows||[]).map(r=>{
+      const run=r.last_run_at?Date.parse(r.last_run_at):NaN,ok=r.last_ok_at?Date.parse(r.last_ok_at):NaN,every=Math.max(1,Number(r.expected_interval_min)||5)*60000;
+      let level='ok',reason='';
+      if(r.status==='stalled'||!Number.isFinite(run)){level='red';reason=Number.isFinite(run)?'หยุดดึงข้อมูล':'ยังไม่เคยดึงข้อมูล';}
+      else if(t-run>3*every){level='red';reason='ตัวตั้งเวลาไม่ทำงาน';}
+      else if(!Number.isFinite(ok)||t-ok>2*3600000){level='red';reason='ดึงไม่สำเร็จเกิน 2 ชั่วโมง';}
+      else if(['partial','error','missing_tab','skipped_health'].includes(r.status)){level='amber';reason=r.status==='partial'?'กำลังดึงต่อจากจุดค้าง':r.status==='missing_tab'?'ไม่พบแท็บในชีต':'ดึงล่าสุดมีปัญหา';}
+      return {tab:r.tab,label:SYNC_TAB_LABEL[r.tab]||r.tab,level,reason,lastOk:Number.isFinite(ok)?ok:null,matchPct:r.match_pct==null?null:Number(r.match_pct)};
+    });
+  }
+  function renderSyncBanner(rows,now){
+    const bad=syncHealth(rows,now).filter(h=>h.level!=='ok');if(!bad.length)return '';
+    const level=bad.some(h=>h.level==='red')?'red':'amber';
+    const items=bad.map(h=>`<li><b>${esc(h.label)}</b>: ${esc(h.reason)} · อัปเดตล่าสุด ${h.lastOk?esc(new Date(h.lastOk).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})):'-'}${h.matchPct==null?'':` · ครบ ${esc(fmt(h.matchPct))}%`}</li>`).join('');
+    return `<div class="prod-stall prod-stall-${level}" role="alert"><strong>${level==='red'?'การดึงข้อมูลหยุดชะงัก':'การดึงข้อมูลมีปัญหาบางแท็บ'}</strong><ul>${items}</ul></div>`;
+  }
+  async function loadSyncStatus(signal){
+    const node=$('prodStall');if(!node||!state.sb)return;
+    try{
+      const res=await state.sb.from('prod_sync_status').select('tab,status,last_run_at,last_ok_at,expected_interval_min,match_pct').abortSignal(signal);
+      if(res.error||signal.aborted){if(!signal.aborted)node.innerHTML='';return;} // table not migrated yet: no banner, page still works
+      node.innerHTML=renderSyncBanner(res.data||[],new Date());
+    }catch(_){node.innerHTML='';}
+  }
   let state={sb:null,profile:null,controller:null,loadId:0,range:null,data:null,topic:'overview',sub:'overall',bound:false};
   async function selectAll(sb,tableName,dateKey,from,to,signal,extra){
     const result=[];
@@ -196,6 +224,7 @@
         selectAll(state.sb,'prod_sum_stock_daily','snapshot_date',from,to,controller.signal),
         state.sb.from('prod_sync_log').select('tab,status,finished_at').eq('status','ok').order('finished_at',{ascending:false}).limit(5).abortSignal(controller.signal)
       ];
+      loadSyncStatus(controller.signal);
       const [overview,receive,location,top10,monthly,stock,fresh]=await Promise.all(jobs);
       if(id!==state.loadId||controller.signal.aborted)return;
       if(fresh.error)throw fresh.error;
@@ -227,5 +256,5 @@
     if(!$('prodFrom').value){const r=rangePreset('month');$('prodFrom').value=r.from;$('prodTo').value=r.to;}
     load(false);
   }
-  return {mount,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
+  return {mount,syncHealth,renderSyncBanner,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
 });

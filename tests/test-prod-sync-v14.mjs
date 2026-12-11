@@ -43,7 +43,7 @@ function makeEnv({ sheets, server }) {
   vm.runInContext(readFileSync(new URL('apps-script/Sync.gs', ROOT), 'utf8'), ctx);
   return { api: ctx.module.exports, props, triggers, sleeps, calls, ctx };
 }
-const okServer = (p) => (p.action === 'resume' ? [200, { ok: true, next_seq: 0 }] : p.action === 'commit' ? [200, { ok: true, inserted: p.row_count }] : [200, { ok: true }]);
+const okServer = (p) => (p.action === 'resume' ? [200, { ok: true, next_seq: 0 }] : p.action === 'commit' ? [200, { ok: true, inserted: p.row_count, db_rows: p.row_count }] : [200, { ok: true }]);
 const statusCalls = (calls, tab) => calls.filter((c) => c.action === 'status' && c.tab === tab).map((c) => c.fields);
 const header = (n) => Array(n).fill('h');
 const SHEETS = {
@@ -91,7 +91,7 @@ const SHEETS = {
   const server = (p) => {
     if (p.action === 'stage') { staged.set(p.seq, p.rows.length); return [200, { ok: true }]; }
     if (p.action === 'resume') return [200, { ok: true, next_seq: staged.size ? Math.max(...staged.keys()) + 1 : 0 }];
-    if (p.action === 'commit') { assert.equal(staged.size, p.chunk_count, 'commit only after all chunks staged'); return [200, { ok: true }]; }
+    if (p.action === 'commit') { assert.equal(staged.size, p.chunk_count, 'commit only after all chunks staged'); return [200, { ok: true, db_rows: p.row_count }]; }
     return [200, { ok: true }];
   };
   const env = makeEnv({ sheets: SHEETS, server });
@@ -145,7 +145,7 @@ const SHEETS = {
     calls.push({ url: String(url), body: JSON.parse(init.body) });
     if (failNext) { const f = failNext; failNext = null; return new Response(JSON.stringify(f), { status: 400 }); }
     const name = String(url).split('/').pop();
-    const body = name === 'prod_stage_resume_point' ? 3 : name === 'prod_check_stalls' ? [{ tab: 'overview', status: 'stalled', reason: 'trigger_dead' }] : name === 'prod_stage_rows' ? 1 : { ok: true };
+    const body = name === 'prod_stage_resume_point' ? 3 : name === 'prod_raw_count' ? 7 : name === 'prod_check_stalls' ? [{ tab: 'overview', status: 'stalled', reason: 'trigger_dead' }] : name === 'prod_stage_rows' ? 1 : { ok: true };
     return new Response(JSON.stringify(body), { status: 200 });
   };
   await import('../supabase/functions/prod-ingest/index.ts?v14');
@@ -161,6 +161,9 @@ const SHEETS = {
   assert.equal((await r.json()).stalled[0].reason, 'trigger_dead');
   r = await req({ action: 'commit', sync_id: sid, tab: 'stock_remaining', chunk_count: 1, row_count: 1, tab_hash: '0123456789abcdef0123456789abcdef' });
   assert.ok(calls.at(-1).url.endsWith('/prod_commit_stock_history'), 'stock uses history commit');
+  assert.equal(calls.at(-1).body.p_chunk_count, 1); assert.equal(calls.at(-1).body.p_row_count, 1);
+  r = await req({ action: 'commit', sync_id: sid, tab: 'overview', chunk_count: 1, row_count: 1, tab_hash: '0123456789abcdef0123456789abcdef' });
+  assert.ok(calls.at(-1).url.endsWith('/prod_raw_count')); assert.equal((await r.json()).db_rows, 7, 'r1 A: commit returns real DB count');
   failNext = { code: '21000', message: 'ON CONFLICT DO UPDATE command cannot affect row a second time' };
   r = await req({ action: 'stage', sync_id: sid, tab: 'overview', seq: 0, rows: [{ date: '2026-12-01', has_error: false, raw_data: {} }] });
   const j = await r.json();
@@ -193,8 +196,29 @@ const SHEETS = {
 {
   const erp = readFileSync(new URL('erp.html', ROOT), 'utf8'); const sw = readFileSync(new URL('sw.js', ROOT), 'utf8');
   assert.match(erp, /productivity\.js\?v=4/); assert.match(erp, /productivity\.css\?v=4/); assert.match(erp, /id="prodStall"/); assert.match(sw, /VERSION = 'v23'/);
-  const files = ['apps-script/Sync.gs', 'js/productivity.js', 'erp.html', 'css/productivity.css', 'supabase/functions/prod-ingest/index.ts'];
+  const files = ['apps-script/Sync.gs', 'js/productivity.js', 'erp.html', 'css/productivity.css', 'supabase/functions/prod-ingest/index.ts', 'sql/2026-12-11-productivity-sync-v14.sql'];
   for (const f of files) { const s = readFileSync(new URL(f, ROOT), 'utf8'); assert.ok(!/�|à¸|à¹|Ã.|â€/.test(s), 'mojibake in ' + f); }
   ok('cache bump v4/v23 + 0 mojibake in 5 files');
+}
+// 8) r1 fixes: no sent-count fallback, busy keeps status, stall_check caller, unchanged keeps db_rows, deploy copy, migration
+{
+  const env = makeEnv({ sheets: SHEETS, server: (p) => (p.action === 'commit' ? [200, { ok: true }] : okServer(p)) });
+  const out = env.api.syncTop10();
+  assert.equal(out.status, 'partial'); assert.equal(out.error_code, 'db_count_unavailable'); assert.equal(out.db_rows, undefined, 'no fallback to sent rows');
+  const env2 = makeEnv({ sheets: SHEETS, server: (p) => (p.action === 'commit' ? [200, { ok: true, db_rows: 1 }] : okServer(p)) });
+  const o2 = env2.api.syncOverview();
+  assert.equal(o2.db_rows, 1); assert.equal(o2.sheet_rows, 2, 'match_pct would be 50%, not forced 100');
+  assert.ok(env2.calls.some((c) => c.action === 'stall_check'), 'overview run calls stall_check');
+  env2.calls.length = 0; env2.api.syncOverview();
+  assert.equal(statusCalls(env2.calls, 'overview').at(-1).db_rows, undefined, 'unchanged does not send sent count');
+  env2.props.set('running_top10_daily', String(Date.now())); env2.calls.length = 0;
+  assert.equal(env2.api.syncTop10().status, 'busy'); assert.equal(env2.calls.length, 0, 'busy writes no status');
+  const live = readFileSync(new URL('supabase/functions/prod-ingest/index.ts', ROOT), 'utf8');
+  assert.equal(readFileSync(new URL('deploy/prod-ingest/index.ts', ROOT), 'utf8'), live, 'tracked deploy copy == working edge fn');
+  const sql = readFileSync(new URL('sql/2026-12-11-productivity-sync-v14.sql', ROOT), 'utf8');
+  assert.equal(readFileSync(new URL('deploy/2026-12-11-productivity-sync-v14.sql', ROOT), 'utf8'), sql, 'tracked SQL copy == sql/');
+  assert.match(sql, /'db_rows', v_db/); assert.match(sql, /row_count_mismatch/); assert.match(sql, /suspect_shrink/); assert.match(sql, /function public\.prod_raw_count/);
+  for (const m of sql.matchAll(/delete from [^;]+;/gi)) assert.match(m[0], /where/i, 'DELETE without WHERE: ' + m[0]);
+  ok('r1: real db_rows only, busy silent, stall_check caller, deploy copy synced, SQL guards + DELETE WHERE');
 }
 console.log(`\n${passed} checks passed`);

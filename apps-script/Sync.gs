@@ -70,7 +70,7 @@ function prodRunTab(key){
   if(!url||!secret) throw new Error('missing_script_properties');
   const ctx={tab,props,url,secret,started,log:{tab:key}};
   const lock=prodTabLock(key);
-  if(!lock){prodStatus(ctx,{status:'busy'});return {status:'busy'};}
+  if(!lock){console.log(JSON.stringify({tab:key,status:'busy'}));return {status:'busy'};} // r1 C: busy never overwrites the running tab's status
   try{
     prodStatus(ctx,{status:'partial',stage:'L1'});
     const ss=SpreadsheetApp.getActiveSpreadsheet();
@@ -95,7 +95,7 @@ function prodTabLock(key){
   return {releaseLock(){props.deleteProperty(flag);}};
 }
 function prodStatus(ctx,fields){
-  try{return prodRequest(ctx.url,ctx.secret,{action:'status',sync_id:ctx.syncId||Utilities.getUuid(),tab:ctx.tab.key,fields});}
+  try{return prodRequest(ctx.url,ctx.secret,{action:'status',sync_id:ctx.syncId||prodResumeSyncId(ctx)||Utilities.getUuid(),tab:ctx.tab.key,fields});}
   catch(e){console.log(JSON.stringify({tab:ctx.tab.key,status_write_failed:String(e&&e.message||e)}));return null;}
 }
 function prodFinish(ctx,fields){
@@ -130,7 +130,7 @@ function prodSyncTab(ctx,sheet){
   if(tab.aggregate){log.sheet_rows_raw=rows.length;rows=prodAggregateTop10(rows);ctx.sheetRows=rows.length;} // top10: compare aggregated rows
   const hash=prodHash(rows), hashKey='hash_'+tab.key;ctx.hash=hash;
   log.normalize_ms=Date.now()-t;
-  if(props.getProperty(hashKey)===hash){props.deleteProperty('resume_'+tab.key);return prodFinish(ctx,{status:'unchanged',stage:'L2',db_rows:rows.length,sent_rows:0});}
+  if(props.getProperty(hashKey)===hash){props.deleteProperty('resume_'+tab.key);return prodFinish(ctx,{status:'unchanged',stage:'L2',sent_rows:0});} // db_rows kept from last real commit
   if(prodErrState(ctx,'paused',hash)) return prodFinish(ctx,{status:'error',stage:'L2',error_code:'paused_after_3_errors',error_message:'paused 1 h after 3 errors; resumes early if data changes'});
   // L3 resumable send
   ctx.stage='L3';t=Date.now();
@@ -157,9 +157,16 @@ function prodSyncTab(ctx,sheet){
   const result=prodRequestCounted(ctx,{action:'commit',sync_id:resume.sync_id,tab:tab.key,chunk_count:chunks.length,row_count:rows.length,tab_hash:hash});
   if(!result||result.ok!==true){ctx.errorCode=String(result&&(result.skipped_reason||result.error)||'commit_not_ok');throw new Error('commit_not_ok_'+tab.key);}
   props.setProperty(hashKey,hash);props.deleteProperty(resumeKey);
-  const dbRows=Number.isFinite(Number(result.db_rows))?Number(result.db_rows):rows.length;
-  return prodFinish(ctx,{status:'ok',stage:'L5',sync_id:resume.sync_id,next_seq:0,sent_rows:rows.length,db_rows:dbRows});
+  // r1 A: db_rows must be the real count from the DB; no fallback to rows sent.
+  const dbRows=Number(result.db_rows);
+  if(result.db_rows==null||!Number.isInteger(dbRows)||dbRows<0) return prodFinish(ctx,{status:'partial',stage:'L4',sync_id:resume.sync_id,next_seq:0,sent_rows:rows.length,error_code:'db_count_unavailable'});
+  const out=prodFinish(ctx,{status:'ok',stage:'L5',sync_id:resume.sync_id,next_seq:0,sent_rows:rows.length,db_rows:dbRows});
+  if(tab.key==='overview') prodStallCheck(ctx); // r1 E: DB stall check caller (in case pg_cron is not installed)
+  return out;
 }
+/** sync_id of an in-progress resumable send, so start/error status rows carry the real id (r1 D). */
+function prodResumeSyncId(ctx){try{const r=JSON.parse(ctx.props.getProperty('resume_'+ctx.tab.key)||'null');return r&&r.sync_id||null;}catch(_){return null;}}
+function prodStallCheck(ctx){try{prodRequest(ctx.url,ctx.secret,{action:'stall_check',sync_id:Utilities.getUuid(),tab:ctx.tab.key});}catch(e){console.log(JSON.stringify({stall_check_failed:String(e&&e.message||e)}));}}
 function prodRowsBefore(chunks,seq){let n=0;for(let i=0;i<seq;i++)n+=chunks[i].length;return n;}
 function prodRequestCounted(ctx,payload){return prodRequest(ctx.url,ctx.secret,payload,ctx);}
 

@@ -18,15 +18,15 @@ assert.equal(calls[0].url,`${runtimeOnly.url}/rest/v1/rpc/prod_stage_rows`);
 assert.equal(calls[0].init.headers.authorization,`Bearer ${runtimeOnly.serviceKey}`);
 
 res=await handler(request({action:'commit',sync_id:syncId,tab:'overview',chunk_count:1,row_count:1,tab_hash:'0123456789abcdef0123456789abcdef'}));
-assert.equal(res.status,200);assert.equal((await res.json()).ok,true);assert.equal(calls.length,2);
+assert.equal(res.status,200);assert.equal((await res.json()).ok,true);assert.equal(calls.length,3);
 assert.equal(calls[1].url,`${runtimeOnly.url}/rest/v1/rpc/prod_commit_tab`);
 
 res=await handler(request({action:'stage',sync_id:syncId,tab:'overview',seq:0,rows:[{unexpected:'reject'}]}));
-assert.equal(res.status,400);assert.equal(calls.length,2,'invalid shape must not call database');
+assert.equal(res.status,400);assert.equal(calls.length,3,'invalid shape must not call database');
 res=await handler(new Request('https://function.invalid',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}));
-assert.equal(res.status,401);assert.equal(calls.length,2,'unauthenticated request must not call database');
+assert.equal(res.status,401);assert.equal(calls.length,3,'unauthenticated request must not call database');
 res=await handler(request({action:'stage',sync_id:syncId,tab:'overview',seq:0,rows:[{date:'2026-12-01'}]},{origin:'https://untrusted.invalid'}));
-assert.equal(res.status,403);assert.equal(calls.length,2,'browser origin must not call database');
+assert.equal(res.status,403);assert.equal(calls.length,3,'browser origin must not call database');
 res=await handler(request({action:'abort',sync_id:syncId,tab:'overview',reason:'test'}));
 assert.equal(res.status,501,'abort cleanup is intentionally blocked by the current SQL contract');
 

@@ -39,7 +39,7 @@ const depts = [{ code: 'INB', name: 'INBOUND' }, { code: 'OUT', name: 'OUTBOUND'
   ok(t.calls.length === 0, 'B-only user: zero queries even when A is requested');
   ok(t.P.getState().wh === 'B', 'B-only user lands on B');
   ok(t.els.pageTitle.textContent === 'Productivity · คลัง B', 'title B');
-  ok('hidden' in t.toolbar.attrs && t.els.prodStall.hidden && t.els.prodTopics.hidden && t.els.prodSubs.hidden, 'toolbar/stall/topic bars hidden on B');
+  ok('hidden' in t.toolbar.attrs && t.els.prodHead.hidden && t.els.prodTopics.hidden && t.els.prodSubs.hidden, 'toolbar/header/topic bars hidden on B');
   ok(/INBOUND · เร็วๆ นี้ · คลัง B ยังไม่มีแหล่งข้อมูล/.test(t.els.prodBody.innerHTML), 'coming soon line for first dept');
   ok(t.els.prodWh.hidden, 'single warehouse: no chips');
 }

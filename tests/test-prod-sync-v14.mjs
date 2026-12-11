@@ -185,18 +185,18 @@ const SHEETS = {
   ];
   const lv = Object.fromEntries(P.syncHealth(rows, now).map((x) => [x.tab, x.level]));
   assert.deepEqual(lv, { overview: 'ok', actual_receive: 'red', receive_location: 'red', top10_daily: 'amber', stock_remaining: 'ok' });
-  const html = P.renderSyncBanner(rows, now);
-  assert.match(html, /prod-stall-red/); assert.match(html, /Receive Location/); assert.match(html, /ตัวตั้งเวลาไม่ทำงาน/);
-  assert.equal(P.renderSyncBanner([rows[0], rows[4]], now), '', 'all ok -> no banner');
-  assert.doesNotMatch(P.renderSyncBanner([{ ...rows[2], tab: '<img>' }], now), /<img>/, 'escaped');
-  ok('stall banner: red/amber/ok levels, hidden when healthy, escaped');
+  const h = P.syncHealth(rows, now);
+  const html = P.renderSources('receive', h);
+  assert.match(html, /prod-dot bad/); assert.match(html, /Receive Location/); assert.match(html, /ตัวตั้งเวลาไม่ทำงาน/);
+  assert.equal(P.pageLevel('receive', h).level, 'bad'); assert.equal(P.pageLevel('stock', h).level, 'ok');
+  ok('status light: red/orange/green levels, only the page own tabs');
 }
 
 // 7) cache bump + mojibake scan
 {
   const erp = readFileSync(new URL('erp.html', ROOT), 'utf8'); const sw = readFileSync(new URL('sw.js', ROOT), 'utf8');
   const ver = re => Number((erp.match(re) || [])[1] || 0); // version-agnostic: at least the step 14 bump
-  assert.ok(ver(/productivity\.js\?v=(\d+)/) >= 4); assert.ok(ver(/productivity\.css\?v=(\d+)/) >= 4); assert.match(erp, /id="prodStall"/); assert.ok(Number((sw.match(/VERSION = 'v(\d+)'/) || [])[1] || 0) >= 26);
+  assert.ok(ver(/productivity\.js\?v=(\d+)/) >= 4); assert.ok(ver(/productivity\.css\?v=(\d+)/) >= 4); assert.match(erp, /id="prodLamp"/); assert.ok(Number((sw.match(/VERSION = 'v(\d+)'/) || [])[1] || 0) >= 26);
   const files = ['apps-script/Sync.gs', 'js/productivity.js', 'erp.html', 'css/productivity.css', 'supabase/functions/prod-ingest/index.ts', 'sql/2026-12-11-productivity-sync-v14.sql'];
   for (const f of files) { const s = readFileSync(new URL(f, ROOT), 'utf8'); assert.ok(!/�|à¸|à¹|Ã.|â€/.test(s), 'mojibake in ' + f); }
   ok('cache bump v4/v26 + 0 mojibake in 5 files');

@@ -63,18 +63,31 @@ assert.equal(p.renderPage('overview','overall',null),'','no data -> empty body')
 assert.deepEqual([p.findSub('nope','x').t.id,p.findSub('nope','x').s.id],['overview','overall']);
 assert.equal(p.findSub('pick','zzz').s.id,'daily');
 const bar=p.renderTopicBar('transport','in_wha');
-assert.match(bar.topics,/data-prod-topic="transport" aria-selected="true"/);
-assert.equal((bar.topics.match(/aria-selected="true"/g)||[]).length,1);
-assert.match(bar.subs,/class="prod-sub active soon" data-prod-sub="in_wha" aria-pressed="true">IN · IMPORT WH-A<small>เร็วๆ นี้<\/small>/);
-assert.match(bar.subs,/class="prod-sub" data-prod-sub="in_wms" aria-pressed="false">IN · IMPORT WMS<\/button>/);
+assert.match(bar.topics,/data-prod-topic="transport" aria-current="page"/);
+assert.equal((bar.topics.match(/aria-current="page"/g)||[]).length,1);
+assert.equal((bar.topics.match(/class="prod-dot off"/g)||[]).length,7,'status unreadable -> all grey');
+assert.match(bar.subs,/class="prod-sub active soon" data-prod-sub="in_wha" aria-pressed="true">IN · IMPORT WH-A<small>ขาเข้าคลัง A · เร็วๆ นี้<\/small>/);
+assert.match(bar.subs,/class="prod-sub" data-prod-sub="in_wms" aria-pressed="false">IN · IMPORT WMS<small>ขาเข้าจาก WMS<\/small>/);
+// status light: only the page's own tabs
+assert.deepEqual(p.TOPICS.map(t=>t.sources),[['overview','actual_receive'],['actual_receive','receive_location','top10_daily'],['actual_receive'],[],['overview'],['overview'],['stock_remaining']]);
+const H=levels=>Object.entries(levels).map(([tab,level])=>({tab,level,reason:'',lastOk:null,matchPct:null}));
+const allOk=H({overview:'ok',actual_receive:'ok',receive_location:'ok',top10_daily:'ok',stock_remaining:'red'});
+assert.equal(p.pageLevel('receive',allOk).level,'ok','stock failure does not colour receive');
+assert.equal(p.pageLevel('stock',allOk).level,'bad');
+assert.equal(p.pageLevel('receive',H({actual_receive:'ok',receive_location:'amber',top10_daily:'ok'})).level,'warn');
+assert.equal(p.pageLevel('receive',H({actual_receive:'ok'})).level,'warn','missing rows are not green');
+assert.equal(p.pageLevel('qc',allOk).level,'off');
+assert.equal(p.pageLevel('pick',null).level,'off');
+assert.ok(!p.renderSources('pick',allOk).includes('Stock Remaining'));
 // page wiring + cache + date controls kept + UTF-8 Thai
 assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.match(html,/id="prodBody"/);
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=5/);assert.match(html,/js\/productivity\.js\?v=5/);
+assert.match(html,/css\/productivity\.css\?v=6/);assert.match(html,/js\/productivity\.js\?v=6/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
+for(const id of ['prodHead','prodCrumb','prodTitle','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(css,/\.prod-sub\.soon\{/);assert.match(css,/\.prod-soon\{/);
 for(const [n,t] of [['erp.html',html],['productivity.css',css],['productivity.js',src]])assert.ok(!t.includes('\u00e0\u00b8'),`${n} has no mojibake`);
 console.log('Productivity self-check passed: Bangkok ranges, inclusive bounds, aggregation, rounding, escaping, topic tabs + sub-pages');

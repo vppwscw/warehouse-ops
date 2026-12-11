@@ -195,10 +195,10 @@ const SHEETS = {
 // 7) cache bump + mojibake scan
 {
   const erp = readFileSync(new URL('erp.html', ROOT), 'utf8'); const sw = readFileSync(new URL('sw.js', ROOT), 'utf8');
-  assert.match(erp, /productivity\.js\?v=4/); assert.match(erp, /productivity\.css\?v=4/); assert.match(erp, /id="prodStall"/); assert.match(sw, /VERSION = 'v23'/);
+  assert.match(erp, /productivity\.js\?v=4/); assert.match(erp, /productivity\.css\?v=4/); assert.match(erp, /id="prodStall"/); assert.match(sw, /VERSION = 'v26'/);
   const files = ['apps-script/Sync.gs', 'js/productivity.js', 'erp.html', 'css/productivity.css', 'supabase/functions/prod-ingest/index.ts', 'sql/2026-12-11-productivity-sync-v14.sql'];
   for (const f of files) { const s = readFileSync(new URL(f, ROOT), 'utf8'); assert.ok(!/�|à¸|à¹|Ã.|â€/.test(s), 'mojibake in ' + f); }
-  ok('cache bump v4/v23 + 0 mojibake in 5 files');
+  ok('cache bump v4/v26 + 0 mojibake in 5 files');
 }
 // 8) r1 fixes: no sent-count fallback, busy keeps status, stall_check caller, unchanged keeps db_rows, deploy copy, migration
 {

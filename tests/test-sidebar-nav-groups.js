@@ -124,6 +124,6 @@ const reach = r => [...viewsIn(r.nav.replace(/<div class="ng-items"[^>]* hidden>
   ok(/addEventListener\('resize'[^\n]*closeNavFlyout/.test(js) && /scroll', \(\)=>\{ hide\(\); closeNavFlyout/.test(js), 'close on resize + sidebar scroll');
   ok(/\.nav-flyout\{position:fixed;[^}]*width:216px/.test(css) && /prefers-reduced-motion: reduce\)\{\s*\.nav-flyout/.test(css), 'flyout CSS + reduced motion');
   ok(/180ms cubic-bezier\(\.2,\.8,\.2,1\)/.test(css) && /130ms/.test(css), 'motion timings');
-  ok(/VERSION = 'v25'/.test(fs.readFileSync(path.join(root, 'sw.js'), 'utf8')), 'sw bumped');
+  ok(/VERSION = 'v26'/.test(fs.readFileSync(path.join(root, 'sw.js'), 'utf8')), 'sw bumped');
 }
 console.log(`Sidebar nav group checks passed: ${n}/${n}`);

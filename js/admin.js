@@ -486,9 +486,8 @@ function canSeeProductivity(){
 const NAV_RECORD = {id:'record', label:'บันทึกงาน', icon:'bolt'};
 const NAV_GROUPS = [
   // step 15: ภาพรวม + งานคลัง merged into one OPS group that opens as a flyout panel to the right
-  {id:'ops',          label:'OPS',                       short:'OPS',    ids:['dashboard','details','record','tasks'], flyout:true},
+  {id:'ops',          label:'OPS',                       short:'OPS',    ids:['dashboard','details','record','tasks','employees','skillmatrix'], flyout:true},
   {id:'productivity', label:'Productivity SCW · คลัง A', short:'SCW',    ids:['productivity']},
-  {id:'people',       label:'พนักงาน & Skill',            short:'Skill',    ids:['employees','skillmatrix']},
   {id:'system',       label:'ผู้ดูแลระบบ',                short:'ระบบ',   ids:['activitylog']},
 ];
 const NAV_GROUPS_KEY = 'wo.navGroups';
@@ -496,11 +495,12 @@ function navGroupsFor(items){
   const byId = new Map(items.map(n=>[n.id, n]));
   return NAV_GROUPS.map(g=>({...g, items:g.ids.map(id=>byId.get(id)).filter(Boolean)})).filter(g=>g.items.length);
 }
-// step 16: the sidebar is an icon rail, where a collapsed group would hide its items (Skill Matrix unreachable).
-// In rail mode collapse is ignored and any old stored state is cleared; full mode keeps collapse.
+// step 16 (user rule): no menu item may ever disappear by collapsing, in any group, rail or full sidebar.
+// Collapse is disabled everywhere; any old stored wo.navGroups state is cleared and ignored.
 function navRail(){ return !!(document.documentElement && document.documentElement.classList.contains('sb-rail')); }
+const NAV_COLLAPSE_ENABLED = false;
 function loadNavCollapsed(){
-  if (navRail()){ try{ localStorage.removeItem(NAV_GROUPS_KEY); }catch(e){} return {}; }
+  if (!NAV_COLLAPSE_ENABLED){ try{ localStorage.removeItem(NAV_GROUPS_KEY); }catch(e){} return {}; }
   try{ const v = JSON.parse(localStorage.getItem(NAV_GROUPS_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
   catch(e){ return {}; }
 }
@@ -521,7 +521,7 @@ function setNavGroupShut(groupId, shut){
   if (g) head.dataset.tip = `${g.label}: ${names} · ${shut ? 'คลิกเพื่อขยาย' : 'คลิกเพื่อหุบ'}`;
 }
 function toggleNavGroup(groupId){
-  if (navRail()) return;
+  if (!NAV_COLLAPSE_ENABLED) return;
   const map = loadNavCollapsed();
   const shut = !map[groupId];
   if (shut) map[groupId] = true; else delete map[groupId];
@@ -606,7 +606,7 @@ function renderNav(){
     }
     const shut = !!collapsed[g.id];
     const names = g.items.map(n=>n.label).join(', ');
-    const tip = navRail() ? `${g.label}: ${names}` : `${g.label}: ${names} · ${shut ? 'คลิกเพื่อขยาย' : 'คลิกเพื่อหุบ'}`;
+    const tip = !NAV_COLLAPSE_ENABLED ? `${g.label}: ${names}` : `${g.label}: ${names} · ${shut ? 'คลิกเพื่อขยาย' : 'คลิกเพื่อหุบ'}`;
     return `
   <div class="nav-group${shut ? ' shut' : ''}" data-nav-group-box="${g.id}">
     <button type="button" class="ng-head" data-nav-group="${g.id}" data-tip="${esc(tip)}" aria-expanded="${!shut}" aria-controls="ng-${g.id}" aria-label="${esc(g.label)}">

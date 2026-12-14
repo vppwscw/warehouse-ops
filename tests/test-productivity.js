@@ -84,7 +84,7 @@ assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.m
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=7/);assert.match(html,/js\/productivity\.js\?v=6/);
+assert.match(html,/css\/productivity\.css\?v=8/);assert.match(html,/js\/productivity\.js\?v=6/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodCrumb','prodTitle','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));

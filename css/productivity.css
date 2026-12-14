@@ -50,3 +50,12 @@
 .prod-shell{flex-direction:column;align-items:stretch}
 .prod-subs{position:static;width:auto;min-width:0;flex-direction:row;overflow-x:auto;padding:8px}
 .prod-subs-title{display:none}.prod-sub{flex:none;white-space:nowrap}.prod-sub.active{box-shadow:none}
+
+/* one-row header: sub-page tabs + date range + status + refresh (wraps when narrow) */
+.prod-bar{position:relative;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;padding:6px 8px;background:#ffffff80;border:1px solid #ffffffcc;box-shadow:0 8px 28px #1b2a4a14;border-radius:16px}
+#view-productivity .prod-bar>.prod-subs,#view-productivity .prod-bar>.prod-head,#view-productivity .prod-bar>.prod-toolbar{position:static;margin:0;padding:0;background:none;border:0;box-shadow:none;border-radius:0;-webkit-backdrop-filter:none;backdrop-filter:none}
+.prod-bar>.prod-subs{max-width:100%}.prod-bar .prod-sub{padding:7px 10px}.prod-bar .prod-sub small{display:none}
+.prod-bar>.prod-head{order:1}.prod-bar .prod-toolbar{gap:8px;margin-left:auto!important}.prod-bar .prod-date input{width:136px}
+.prod-bar .prod-lamp{min-height:34px;padding:4px 10px}.prod-bar .prod-pop{right:8px;top:100%}
+.prod-bar:has(>.prod-subs[hidden]){display:none}
+@media(max-width:640px){.prod-bar .prod-toolbar{width:100%}.prod-bar .prod-date{width:100%}.prod-bar .prod-date input{flex:1;width:auto;min-width:0}.prod-bar>.prod-head{margin-left:auto!important}}

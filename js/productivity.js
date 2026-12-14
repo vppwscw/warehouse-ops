@@ -199,8 +199,6 @@
     const bar=renderTopicBar(t.id,s.id,state.health),l=pageLevel(t.id,state.health);
     if($('prodTopics'))$('prodTopics').innerHTML=bar.topics;
     if($('prodSubs'))$('prodSubs').innerHTML=bar.subs;
-    if($('prodCrumb'))$('prodCrumb').textContent=`${WH_LABEL[state.wh]} / ${t.label} / ${s.label}`;
-    if($('prodTitle'))$('prodTitle').textContent=s.label;
     if($('prodLamp')){$('prodLamp').className=`prod-lamp ${l.level}`;$('prodLamp').innerHTML=`${dot(l.level)}${esc(l.text)}`;}
     if($('prodPop'))$('prodPop').innerHTML=renderSources(t.id,state.health);
   }
@@ -264,7 +262,7 @@
       state.data={overview,receive,location,top10,monthly,stock,fresh:fresh.data||[]};
       renderView();
       const latest=state.data.fresh[0]?.finished_at;
-      $('prodFresh').textContent=latest?`Updated ${new Date(latest).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})}`:'ยังไม่มีข้อมูลซิงก์';
+      $('prodFresh').textContent=latest?new Date(latest).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'}):'ยังไม่มีข้อมูลซิงก์';
       setState('ok');
     }catch(err){
       if(id!==state.loadId||controller.signal.aborted)return;

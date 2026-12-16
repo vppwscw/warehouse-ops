@@ -25,7 +25,7 @@ const root=path.resolve(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'erp.html'),'utf8'),css=fs.readFileSync(path.join(root,'css/productivity.css'),'utf8'),src=fs.readFileSync(path.join(root,'js/productivity.js'),'utf8');
 assert.deepEqual(p.TOPICS.map(t=>t.label),['OVERVIEW','RECEIVE','TRANSPORT','QC & RETURN','PICK','PUTAWAY','STOCK']);
 const ready=p.TOPICS.flatMap(t=>t.subs.filter(s=>s.ready).map(s=>`${t.id}|${s.id}`)).sort();
-assert.deepEqual(ready,['overview|daily','overview|overall','overview|productivity','pick|daily','putaway|daily','receive|location','receive|top10','receive|wha','receive|wms','stock|remaining','transport|in_wms']);
+assert.deepEqual(ready,['overview|overall','pick|daily','putaway|daily','receive|location','receive|top10','receive|wha','receive|wms','stock|remaining','transport|in_wms']);
 assert.deepEqual(Object.keys(p.PAGES).sort(),ready,'every ready sub-page has a renderer and vice versa');
 const XSS='<img src=x onerror=alert(1)>';
 const D={
@@ -77,7 +77,12 @@ assert.match(p.renderPage('putaway','daily',D),/Putaway OT<\/div><div class="pro
 assert.match(p.renderPage('stock','remaining',D),/Unit stock<\/div><div class="prod-kpi-value">12<small>/,'latest snapshot');
 assert.match(p.renderPage('receive','wha',D),/Headcount<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">3\.0/);
 assert.match(p.renderPage('receive','wms',D),/Headcount<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">-/);
-assert.match(p.renderPage('overview','daily',D),/<td>2026-12-01<\/td><td>100<\/td><td>90<\/td><td>40<\/td><td>60<\/td>/);
+const OD=p.renderPage('overview','overall',D);
+assert.match(OD,/Receive WMS<\/th><th>Receive WH-A/,'daily table cols');assert.match(OD,/<td>รวม<\/td>/,'totals row');
+assert.ok(OD.indexOf('2026-12-02')<OD.indexOf('2026-12-01'),'newest first');
+assert.equal(p.TOPICS.find(x=>x.id==='overview').subs.length,1,'one overview sub');
+assert.equal(p.findSub('overview','productivity').s.id,'overall');assert.equal(p.findSub('overview','daily').s.id,'overall');
+assert.equal(p.renderTopicBar('overview','overall',[]).subs,'','no sub bar');
 assert.match(p.renderPage('transport','in_wms',D),/Used 8Hrs<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">-/);
 assert.equal(p.renderPage('overview','overall',null),'','no data -> empty body');
 // tab bar: unknown ids fall back, soon pills dashed with Thai tag, selection state
@@ -105,7 +110,7 @@ assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.m
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=13/);assert.match(html,/js\/productivity\.js\?v=11/);
+assert.match(html,/css\/productivity\.css\?v=14/);assert.match(html,/js\/productivity\.js\?v=12/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));

@@ -45,7 +45,7 @@
   const fmtOrDash=v=>v==null?'-':fmt(v);
   // Topic tree (step12-topic-map.md). ready=false -> "coming soon" (no synced data yet).
   const TOPICS=[
-    {id:'overview',label:'OVERVIEW',sources:['overview','actual_receive'],icon:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',subs:[{id:'overall',label:'Overall',cap:'ภาพรวมทั้งคลัง',ready:true},{id:'productivity',label:'Productivity',cap:'ประสิทธิภาพต่อชั่วโมง',ready:true},{id:'daily',label:'Daily',cap:'ยอดรายวัน',ready:true}]},
+    {id:'overview',label:'OVERVIEW',sources:['overview','actual_receive'],icon:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',subs:[{id:'overall',label:'Overall',cap:'ภาพรวมทั้งคลัง',ready:true}]},
     {id:'receive',label:'RECEIVE',sources:['actual_receive','receive_location','top10_daily'],icon:'M12 3v11m-4-4 4 4 4-4M4 16v4h16v-4',subs:[{id:'wms',label:'WMS',cap:'รับเข้าจาก WMS',ready:true},{id:'wha',label:'WH-A',cap:'รับเข้าคลัง A',ready:true},{id:'location',label:'LOCATION',cap:'ตำแหน่งรับสินค้า',ready:true},{id:'top10',label:'Top 10',cap:'รุ่นรับมากสุด',ready:true}]},
     {id:'transport',label:'TRANSPORT',sources:['actual_receive'],icon:'M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 100-.1M17 19a2 2 0 100-.1',subs:[{id:'in_wms',label:'IN · IMPORT WMS',cap:'ขาเข้าจาก WMS',ready:true},{id:'in_wha',label:'IN · IMPORT WH-A',cap:'ขาเข้าคลัง A'},{id:'in_status',label:'IN · IMPORT STATUS',cap:'สถานะขาเข้า'},{id:'out_wms',label:'OUT · EXPORT WMS',cap:'ขาออกจาก WMS'},{id:'out_wha',label:'OUT · EXPORT WH-A',cap:'ขาออกคลัง A'}]},
     {id:'qc',label:'QC & RETURN',sources:[],icon:'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5',subs:[{id:'return',label:'Return',cap:'สินค้าตีกลับ'},{id:'issues',label:'ISSUES Quantity',cap:'จำนวนที่พบปัญหา'},{id:'truck',label:'Truck Inspection',cap:'ตรวจรถขนส่ง'}]},
@@ -194,7 +194,7 @@
       ovCard('stk','STOCK ON HAND',['Target','-'],['Actual',stockV==null?'-':fmt(stockV)],null,'-','-',stockV==null?'ยังไม่มีข้อมูล':''),
       ovCard('rej','Reject Transport QC',['Reject','-'],['Cases','-'],null,'-','-','ยังไม่มีข้อมูล')
     ].join('');
-    return `<div class="prod-ov"><div class="prod-ov-banner"><div><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div></div><div class="prod-ov-cards">${cardsHtml}</div>${renderBottom(ovState().cache[ovState().year],ovState())}</div>`;
+    return `<div class="prod-ov"><div class="prod-ov-banner"><div><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div></div><div class="prod-ov-cards">${cardsHtml}</div>${renderBottom(ovState().cache[ovState().year],ovState())}</div>${overviewDailyTable(d)}`;
   }
   const dayLabel=r=>String(r.work_date||'').slice(5);
   function receiveDaily(d,basis){return d.receive.filter(r=>r.basis===basis);}
@@ -205,19 +205,15 @@
       panel(`Container / Unit ตาม ${title}`,barChart(rows,dayLabel,[['Containers','containers',C_OUT],['Units','units',C_IN]],`Receive ${basis} by date`))+
       tablePanel('รายวัน',['Date','Containers','Units','Hours','Avg. headcount (beta)'],rows.map(r=>[r.work_date,fmt(r.containers),fmt(r.units),fmt(r.hours),r.headcount==null?'-':fmt(r.headcount)]));
   }
-  function overviewDaily(d){
-    const byDate=new Map();
-    for(const r of d.receive){const x=byDate.get(r.work_date)||{work_date:r.work_date,wms:0,wha:0};x[r.basis==='wms'?'wms':'wha']+=Number(r.units)||0;byDate.set(r.work_date,x);}
-    const rows=[...byDate.values()].sort((a,b)=>String(a.work_date).localeCompare(String(b.work_date)));
-    return cards([card('Receive',fmt(sum(d.overview,'inbound_units')),'units'),card('Pick',fmt(sum(d.overview,'outbound_units')),'units'),card('Putaway',fmt(sum(d.overview,'putaway_units')),'units')])+
-      panel('WMS vs Warehouse รายวัน',barChart(rows,dayLabel,[['WMS','wms',C_IN],['WH-A','wha',C_PUT]],'Receive WMS vs WH-A by date'))+
-      tablePanel('รายวัน',['Date','Receive WMS','Receive WH-A','Pick','Putaway'],d.overview.map(r=>{const x=byDate.get(r.work_date);return [r.work_date,x?fmt(x.wms):'-',x?fmt(x.wha):'-',fmt(r.outbound_units),fmt(r.putaway_units)];}))+
-      later('Putaway Excl OT vs OT');
-  }
-  function overviewProductivity(d){
-    return panel('Container · Unit · Pick · Putaway ตามวัน',barChart(d.overview,dayLabel,[['Inbound','inbound_units',C_IN],['Pick','outbound_units',C_OUT],['Putaway','putaway_units',C_PUT]],'Daily productivity'))+
-      tablePanel('รายวัน',['Date','Containers','Inbound units','Pick units','Putaway units','Putaway units/hr'],d.overview.map(r=>[r.work_date,fmt(r.inbound_containers),fmt(r.inbound_units),fmt(r.outbound_units),fmt(r.putaway_units),fmtOrDash(perHour(Number(r.putaway_units)||0,(Number(r.putaway_minutes)||0)/60))]))+
-      later('Pick : DO (LOCK DO)')+monthlyPanel(d);
+  /** Single daily table for OVERVIEW (merged from old Productivity + Daily tabs). Newest first; '-' for missing; totals row. */
+  function overviewDailyTable(d){
+    const wms=new Map(),wha=new Map();
+    for(const r of d.receive||[]){const m=r.basis==='wms'?wms:wha;m.set(r.work_date,(m.get(r.work_date)||0)+(Number(r.units)||0));}
+    const rows=[...(d.overview||[])].sort((a,b)=>String(b.work_date).localeCompare(String(a.work_date)));
+    const n=v=>v==null||v===''?null:Number(v)||0,f=v=>v==null?'-':fmt(v);
+    const body=rows.map(r=>{const pm=(Number(r.putaway_minutes)||0)/60;return [r.work_date,f(n(r.inbound_containers)),f(n(r.inbound_units)),wms.has(r.work_date)?fmt(wms.get(r.work_date)):'-',wha.has(r.work_date)?fmt(wha.get(r.work_date)):'-',f(n(r.outbound_units)),f(n(r.putaway_units)),fmtOrDash(perHour(Number(r.putaway_units)||0,pm))];});
+    if(rows.length){const sm=k=>sum(rows,k),sv=m=>[...m.values()].reduce((x,y)=>x+y,0);body.push(['รวม',fmt(sm('inbound_containers')),fmt(sm('inbound_units')),wms.size?fmt(sv(wms)):'-',wha.size?fmt(sv(wha)):'-',fmt(sm('outbound_units')),fmt(sm('putaway_units')),fmtOrDash(perHour(sm('putaway_units'),sm('putaway_minutes')/60))]);}
+    return tablePanel('รายวัน',['Date','Containers','Inbound units','Receive WMS','Receive WH-A','Pick units','Putaway units','Putaway units/hr'],body);
   }
   function transportInWms(d){
     const rows=receiveDaily(d,'wms');
@@ -248,8 +244,6 @@
   function soon(t,s){return `<div class="prod-soon"><b>เร็วๆ นี้</b>${esc(t.label)} · ${esc(s.label)}<br>ยังไม่มีข้อมูลซิงก์จากชีต</div>`;}
   const PAGES={
     'overview|overall':overviewOriginal,
-    'overview|productivity':overviewProductivity,
-    'overview|daily':overviewDaily,
     'receive|wms':d=>receivePage(d,'wms','Date WMS.R'),
     'receive|wha':d=>receivePage(d,'wh_a','Date Actual'),
     'receive|location':d=>tablePanel('Receive Location',['Location','Units','Hours (beta)','Location % (beta)'],aggregateLocation(d.location).map(r=>[r.location,fmt(r.units),'-','-'])),
@@ -290,7 +284,7 @@
   function renderTopicBar(topicId,subId,health){
     const {t,s}=findSub(topicId,subId);
     const topics=TOPICS.map(x=>{const l=pageLevel(x.id,health);return `<button type="button" class="prod-topic${x.id===t.id?' active':''}" data-prod-topic="${esc(x.id)}"${x.id===t.id?' aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${x.icon}"/></svg><span class="prod-name">${esc(x.label)}</span><span class="prod-dot ${l.level}" role="img" aria-label="${esc(l.text)}" title="${esc(l.text)}"></span></button>`;}).join('');
-    const subs=`<div class="prod-subs-title">${esc(t.label)}</div>`+t.subs.map(x=>`<button type="button" class="prod-sub${x.id===s.id?' active':''}${x.ready?'':' soon'}" data-prod-sub="${esc(x.id)}" aria-pressed="${x.id===s.id}">${esc(x.label)}<small>${esc(x.cap)}${x.ready?'':' · เร็วๆ นี้'}</small></button>`).join('');
+    const subs=t.subs.length<2?'':`<div class="prod-subs-title">${esc(t.label)}</div>`+t.subs.map(x=>`<button type="button" class="prod-sub${x.id===s.id?' active':''}${x.ready?'':' soon'}" data-prod-sub="${esc(x.id)}" aria-pressed="${x.id===s.id}">${esc(x.label)}<small>${esc(x.cap)}${x.ready?'':' · เร็วๆ นี้'}</small></button>`).join('');
     return {topics,subs};
   }
   function renderPage(topicId,subId,d){
@@ -316,7 +310,7 @@
     const {t,s}=findSub(state.topic,state.sub);
     const bar=renderTopicBar(t.id,s.id,state.health),l=pageLevel(t.id,state.health);
     if($('prodTopics'))$('prodTopics').innerHTML=bar.topics;
-    if($('prodSubs'))$('prodSubs').innerHTML=bar.subs;
+    if($("prodSubs")){$("prodSubs").innerHTML=bar.subs;$("prodSubs").hidden=!bar.subs;}
     if($('prodLamp')){$('prodLamp').className=`prod-lamp ${l.level}`;$('prodLamp').innerHTML=`${dot(l.level)}${esc(l.text)}`;}
     if($('prodPop'))$('prodPop').innerHTML=renderSources(t.id,state.health);
   }

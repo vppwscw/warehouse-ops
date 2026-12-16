@@ -104,7 +104,7 @@ const reach = r => [...viewsIn(r.nav.replace(/<div class="ng-items"[^>]* hidden>
 {
   ok(/closest\('\[data-nav-group\]'\)[\s\S]{0,80}toggleNavGroup/.test(js), 'header click routed (no-op)');
   ok(/const NAV_COLLAPSE_ENABLED = false;/.test(js), 'collapse disabled');
-  ok(/css\/admin\.css\?v=109/.test(html) && /js\/admin\.js\?v=127/.test(html), 'cache bumped');
+  ok(/css\/admin\.css\?v=110/.test(html) && /js\/admin\.js\?v=128/.test(html), 'cache bumped');
 }
 // 9) OPS flyout (step 15)
 {

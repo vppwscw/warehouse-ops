@@ -852,6 +852,7 @@ function goView(id){
   document.getElementById('view-'+id).classList.add('active');
   const n = ALL_NAV.find(x=>x.id===id) || NAV[0];
   document.getElementById('pageTitle').textContent = n.title;
+  { const sb = document.getElementById('syncBox'); if (sb) sb.hidden = (id === 'productivity'); } // Productivity is not synced with the mobile app
   document.querySelectorAll('[data-top-views]').forEach(el=>el.classList.toggle('off', !el.dataset.topViews.split(' ').includes(id)));
   document.getElementById('addDeptOpenBtn').hidden = isReadOnly();
   if (id==='users') Promise.all([refreshUsers(), refreshScopes()]).then(renderUsersTable);

@@ -117,3 +117,4 @@ for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`
 assert.match(css,/\.prod-sub\.soon\{/);assert.match(css,/\.prod-soon\{/);
 for(const [n,t] of [['erp.html',html],['productivity.css',css],['productivity.js',src]])assert.ok(!t.includes('\u00e0\u00b8'),`${n} has no mojibake`);
 console.log('Productivity self-check passed: Bangkok ranges, inclusive bounds, aggregation, rounding, escaping, topic tabs + sub-pages');
+{const adm=fs.readFileSync(path.join(root,'js/admin.js'),'utf8');assert.match(adm,/sb\.hidden = \(id === 'productivity'\)/,'sync badge hidden on productivity only');var css0;assert.match(css0=fs.readFileSync(path.join(root,'css/admin.css'),'utf8'),/\.sync-box\[hidden\]\{display:none/);}

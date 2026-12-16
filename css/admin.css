@@ -1307,3 +1307,4 @@ html.sb-rail .ng-flybtn .ng-chev{position:absolute;right:4px;top:50%;margin:-7px
 .nav-flyout.nav-fly-prod .navbtn[aria-current="true"]{background:#f1f5f9;color:#111827}
 .nav-flyout.nav-fly-prod .nfp-tab{color:#4b5563}
 .nav-flyout.nav-fly-prod .nfp-tab[aria-selected="true"]{color:#1f2937}
+.sync-box[hidden]{display:none!important}

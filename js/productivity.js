@@ -401,11 +401,50 @@
       setState('error','โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่',true);$('prodFresh').textContent='โหลดไม่สำเร็จ';
     }
   }
+  // ---- single date-range picker (hidden #prodFrom/#prodTo stay the source of truth) ----
+  const TH_MON=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+  const TH_DOW=['อา','จ','อ','พ','พฤ','ศ','ส'];
+  const fmtDmy=iso=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||'');return m?`${m[3]}/${m[2]}/${m[1]}`:'';};
+  const rangeLabel=(f,t)=>f&&t?`${fmtDmy(f)} – ${fmtDmy(t)}`:'เลือกช่วงวันที่';
+  function calCells(y,m){const first=new Date(Date.UTC(y,m,1)).getUTCDay(),n=new Date(Date.UTC(y,m+1,0)).getUTCDate(),out=[];
+    for(let i=0;i<first;i++)out.push(null);
+    for(let d=1;d<=n;d++)out.push(`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`);
+    return out;}
+  function pickDay(pk,iso){
+    if(!pk.start||pk.end)return {pk:{start:iso,end:null},done:false};
+    const a=pk.start<=iso?pk.start:iso,b=pk.start<=iso?iso:pk.start;return {pk:{start:a,end:b},done:true};}
+  function calHtml(y,m,pk,hover){
+    const lo=pk.start,hi=pk.end||hover||pk.start;const a=lo&&hi&&lo>hi?hi:lo,b=lo&&hi&&lo>hi?lo:hi;
+    const cells=calCells(y,m).map(d=>{if(!d)return '<span></span>';
+      const on=a&&d>=a&&d<=b,edge=d===a||d===b;
+      return `<button type="button" class="prod-cal-d${on?' in':''}${edge?' edge':''}" data-cal-day="${d}" aria-pressed="${!!edge}">${+d.slice(8)}</button>`;}).join('');
+    return `<div class="prod-cal-h"><button type="button" data-cal-nav="-1" aria-label="เดือนก่อนหน้า">‹</button><b>${TH_MON[m]} ${y}</b><button type="button" data-cal-nav="1" aria-label="เดือนถัดไป">›</button></div><div class="prod-cal-w">${TH_DOW.map(x=>`<span>${x}</span>`).join('')}</div><div class="prod-cal-g">${cells}</div>`;}
+  function bindRange(){
+    const btn=$('prodRangeBtn'),pop=$('prodRangePop');if(!btn||!pop)return;
+    const from=()=>$('prodFrom').value,to=()=>$('prodTo').value;
+    let view={y:0,m:0},pk={start:null,end:null};
+    const label=()=>{btn.querySelector('span').textContent=rangeLabel(from(),to());};
+    const draw=hover=>{pop.querySelector('.prod-cal').innerHTML=calHtml(view.y,view.m,pk,hover);};
+    const apply=(f,t)=>{$('prodFrom').value=f;$('prodTo').value=t;label();close();load(false);};
+    function close(){if(pop.hidden)return;pop.hidden=true;btn.setAttribute('aria-expanded','false');}
+    function open(){const f=from()||localDate(new Date());view={y:+f.slice(0,4),m:+f.slice(5,7)-1};pk={start:from()||null,end:to()||null};draw();pop.hidden=false;btn.setAttribute('aria-expanded','true');}
+    pop.innerHTML='<div class="prod-presets"><button type="button" data-prod-range="month">เดือนนี้</button><button type="button" data-prod-range="7d">7 วัน</button><button type="button" data-prod-range="lastmonth">เดือนก่อน</button></div><div class="prod-cal"></div><p class="prod-cal-hint">เลือกวันเริ่ม แล้วเลือกวันสิ้นสุด</p>';
+    btn.addEventListener('click',()=>pop.hidden?open():close());
+    pop.addEventListener('click',e=>{
+      const pr=e.target.closest('[data-prod-range]');if(pr){const r=rangePreset(pr.dataset.prodRange);apply(r.from,r.to);return;}
+      const nv=e.target.closest('[data-cal-nav]');if(nv){view.m+=+nv.dataset.calNav;if(view.m<0){view.m=11;view.y--;}if(view.m>11){view.m=0;view.y++;}draw();return;}
+      const dy=e.target.closest('[data-cal-day]');if(dy){const r=pickDay(pk,dy.dataset.calDay);pk=r.pk;if(r.done)apply(pk.start,pk.end);else draw();}
+    });
+    pop.addEventListener('mouseover',e=>{const dy=e.target.closest('[data-cal-day]');if(dy&&pk.start&&!pk.end)draw(dy.dataset.calDay);});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden){close();btn.focus();}});
+    document.addEventListener('click',e=>{if(!pop.hidden&&!e.target.closest('#prodRangeWrap'))close();});
+    state.rangeLabel=label;label();
+  }
   function bind(){
     if(state.bound)return;state.bound=true;
     $('prodRefresh')?.addEventListener('click',()=>load(true));
     ['prodFrom','prodTo'].forEach(id=>$(id)?.addEventListener('change',()=>load(false)));
-    document.querySelectorAll('[data-prod-range]').forEach(btn=>btn.addEventListener('click',()=>{const r=rangePreset(btn.dataset.prodRange);$('prodFrom').value=r.from;$('prodTo').value=r.to;load(false);}));
+    bindRange();
     $('prodTopics')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-topic]');if(!b)return;state.topic=b.dataset.prodTopic;state.sub='';closePop();renderView();});
     $('prodSubs')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-sub]');if(!b)return;state.sub=b.dataset.prodSub;closePop();renderView();});
     $('prodLamp')?.addEventListener('click',()=>{const pop=$('prodPop');if(!pop)return;pop.hidden=!pop.hidden;$('prodLamp').setAttribute('aria-expanded',String(!pop.hidden));});
@@ -466,7 +505,8 @@
     if(!renderWh())return; // B: coming soon, no query
     renderView();
     if(!$('prodFrom').value){const r=rangePreset('month');$('prodFrom').value=r.from;$('prodTo').value=r.to;}
+    state.rangeLabel&&state.rangeLabel();
     load(false);
   }
-  return {getTitle:()=>lastTitle,pctShares,ovView,monthlyFromDaily,renderBottom,mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,pageSources,pageLevel,renderSources,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
+  return {fmtDmy,rangeLabel,calCells,pickDay,calHtml,getTitle:()=>lastTitle,pctShares,ovView,monthlyFromDaily,renderBottom,mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,pageSources,pageLevel,renderSources,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
 });

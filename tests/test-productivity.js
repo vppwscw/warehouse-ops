@@ -111,9 +111,9 @@ assert.ok(!p.renderSources('pick',allOk).includes('Stock Remaining'));
 // page wiring + cache + date controls kept + UTF-8 Thai
 assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.match(html,/id="prodBody"/);
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
-assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
+assert.match(require('fs').readFileSync(__dirname+'/../js/productivity.js','utf8'),/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=17/);assert.match(html,/js\/productivity\.js\?v=15/);
+assert.match(html,/css\/productivity\.css\?v=18/);assert.match(html,/js\/productivity\.js\?v=16/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));
@@ -123,3 +123,10 @@ console.log('Productivity self-check passed: Bangkok ranges, inclusive bounds, a
 {const adm=fs.readFileSync(path.join(root,'js/admin.js'),'utf8');assert.match(adm,/sb\.hidden = \(id === 'productivity'\)/,'sync badge hidden on productivity only');var css0;assert.match(css0=fs.readFileSync(path.join(root,'css/admin.css'),'utf8'),/\.sync-box\[hidden\]\{display:none/);}
 
 assert.ok(!/prod-ov-banner/.test(OD),'banner no longer in body');assert.match(require('fs').readFileSync(__dirname+'/../erp.html','utf8'),/class="prod-bar">\s*<div class="prod-title" id="prodTitle"/,'title slot inside filter bar');
+
+assert.equal(p.rangeLabel('2026-12-01','2026-12-16'),'01/12/2026 – 16/12/2026');assert.equal(p.rangeLabel('',''),'เลือกช่วงวันที่');
+const cc=p.calCells(2026,11);assert.equal(cc.filter(Boolean).length,31);assert.equal(cc.findIndex(Boolean),2,'Dec 1 2026 is Tuesday (Sun-first)');
+let r1=p.pickDay({start:null,end:null},'2026-12-10');assert.equal(r1.done,false);let r2=p.pickDay(r1.pk,'2026-12-03');assert.deepEqual(r2,{pk:{start:'2026-12-03',end:'2026-12-10'},done:true},'swap when end<start');
+assert.equal(p.pickDay(r2.pk,'2026-12-20').done,false,'third click restarts');
+assert.match(p.calHtml(2026,11,r2.pk),/ธันวาคม 2026/);assert.equal((p.calHtml(2026,11,r2.pk).match(/class="prod-cal-d in/g)||[]).length,8,'range highlighted');
+const erp0=require('fs').readFileSync(__dirname+'/../erp.html','utf8');assert.ok(/id="prodFrom" type="hidden"/.test(erp0)&&/id="prodRangeBtn"/.test(erp0)&&!/type="date"[^>]*prodFrom|id="prodFrom" type="date"/.test(erp0),'one range control, hidden from/to');

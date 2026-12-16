@@ -62,7 +62,7 @@ assert.match(p.renderBottom(DD,{year:2026,month:null}),/prod-ov-empty/,'empty mo
 assert.deepEqual(mv.line.map(r=>r.n),[3,20],'day drill');assert.equal(mv.stock.length,2);
 assert.equal(p.ovView(DD,2025,null).line.length,0,'other year empty');
 const BT=p.renderBottom(DD,{year:2026,month:null});
-assert.match(BT,/prod-ov-col/);assert.match(BT,/<polyline|<circle/);assert.ok(!BT.includes('data-ov-mode'),'toggle dropped');assert.match(BT,/data-ov-drill="11"/);assert.match(BT,/data-ov-year/);
+assert.match(BT,/prod-ov-col/);assert.match(BT,/<line |<circle/);assert.ok(!BT.includes('data-ov-mode'),'toggle dropped');assert.match(BT,/data-ov-drill="11"/);assert.match(BT,/data-ov-year/);
 for(const nm of ['INBOUND','PUTAWAY','OUTBOUND','STOCK ON HAND','Reject Transport QC'])assert.ok(BT.includes('>'+nm+'</text>'),'lane '+nm);
 assert.match(BT,/ยังไม่มีข้อมูล/,'QC lane no data');assert.ok(!/class="prod-ov-yax|%<\/text>/.test(BT),'no y-axis labels');
 {const mo=p.ovView({monthly:[{month_start:'2026-10-01',inbound_units:0,putaway_units:5,outbound_units:96}],daily:[{work_date:'2026-10-03',inbound_units:30,putaway_units:2,outbound_units:1},{work_date:'2026-12-04',inbound_units:7,putaway_units:0,outbound_units:0}],stock:[]},2026,null).line;
@@ -113,7 +113,7 @@ assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.m
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(require('fs').readFileSync(__dirname+'/../js/productivity.js','utf8'),/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=19/);assert.match(html,/js\/productivity\.js\?v=17/);
+assert.match(html,/css\/productivity\.css\?v=20/);assert.match(html,/js\/productivity\.js\?v=18/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));
@@ -135,3 +135,11 @@ assert.ok(!/prod-gauge/.test(OV),'no gauge in cards');assert.equal((OV.match(/cl
 assert.match(OV,/prod-ov-chip ok">ถึงเป้า/);assert.match(OV,/prod-ov-chip low">ต่ำกว่าเป้า/);assert.match(OV,/<div class="prod-ov-hero">100%/);assert.match(OV,/<i style="width:70%">/);
 assert.match(OV,/prod-ov-card rej[\s\S]*prod-ov-chip na">ไม่มีข้อมูล[\s\S]*<i style="width:0%">/,'QC no data');
 assert.ok(!/border-top:3px/.test(require('fs').readFileSync(__dirname+'/../css/productivity.css','utf8')),'no coloured top strip');
+
+// one-screen + labels cap + gap connector + merged controls
+const BTgap=p.renderBottom({monthly:[],daily:['2026-01-05','2026-03-05','2026-04-05'].map((d,i)=>({work_date:d,inbound_units:10+i,putaway_units:5+i,outbound_units:2+i})),stock:[]},{year:2026,month:null});
+assert.match(BTgap,/prod-ov-gap/,'dashed connector across missing months');
+const laneLabels=(BTgap.match(/class="prod-ov-pv"/g)||[]).length;assert.ok(laneLabels<=4*3,'<=4 labels per lane, got '+laneLabels);
+const css1=require('fs').readFileSync(__dirname+'/../css/productivity.css','utf8'),erp1=require('fs').readFileSync(__dirname+'/../erp.html','utf8');
+assert.match(css1,/height:calc\(100vh - \d+px\)/,'one-screen height');assert.match(css1,/\.prod-sync\{/);
+assert.ok(/class="prod-sync"[\s\S]*id="prodFresh"/.test(erp1)&&/class="prod-ico"/.test(erp1),'sync chip + calendar icon');

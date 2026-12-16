@@ -139,7 +139,7 @@
   const LANES=[['INBOUND','inbound_units','#1B5E8C'],['PUTAWAY','putaway_units','#2E8B6E'],['OUTBOUND','outbound_units','#C9821A'],['STOCK ON HAND','stock','#3C7A89'],['Reject Transport QC','qc','#B3392F']];
   /** 5 lanes (small multiples) in one SVG; each lane has its own min..max scale, no Y-axis numbers; null = gap (polyline breaks). */
   function laneChart(v,ov){
-    const slots=ov.month?new Date(ov.year,ov.month,0).getDate():12,w=760,labW=96,padR=14,lh=72,qh=56,top=6,bot=24;
+    const slots=ov.month?new Date(ov.year,ov.month,0).getDate():12,w=1000,labW=96,padR=14,lh=56,qh=44,top=6,bot=22;
     const heights=LANES.map((l,i)=>i===4?qh:lh),h=top+heights.reduce((a,b)=>a+b,0)+bot,slot=(w-labW-padR)/slots;
     const byN=new Map((v.line||[]).map(r=>[r.n,r])),stk=new Map((v.stock||[]).filter(r=>r.value!=null).map(r=>[r.n,r.value]));
     const val=(k,n)=>k==='stock'?(stk.has(n)?stk.get(n):null):k==='qc'?null:(byN.get(n)?byN.get(n)[k]:null);
@@ -149,13 +149,17 @@
       const lhh=heights[li],pts=[];for(let n=1;n<=slots;n++){const x=val(k,n);if(x!=null)pts.push({n,x});}
       svg+=`<rect x="0" y="${y0}" width="${w}" height="${lhh}" fill="${li%2?'#F8FAFB':'#fff'}"/><line x1="0" x2="${w}" y1="${y0+lhh}" y2="${y0+lhh}" stroke="var(--line,#DCE0E6)"/><text class="prod-ov-lane" x="10" y="${y0+lhh/2+4}" fill="${c}">${esc(name)}</text>`;
       if(!pts.length){svg+=`<text class="prod-ov-nodata" x="${labW+(w-labW-padR)/2}" y="${y0+lhh/2+4}" text-anchor="middle">ยังไม่มีข้อมูล</text>`;y0+=lhh;return;}
-      const mn=Math.min(...pts.map(p=>p.x)),mx=Math.max(...pts.map(p=>p.x)),pad=lhh*0.28,inner=lhh-pad*2;
+      const mn=Math.min(...pts.map(p=>p.x)),mx=Math.max(...pts.map(p=>p.x)),pad=lhh*0.3,inner=lhh-pad*2;
       const X=n=>labW+(n-0.5)*slot,Y=x=>mx===mn?y0+lhh/2:y0+pad+inner*(1-(x-mn)/(mx-mn));
-      let seg=[],segs=[];for(let n=1;n<=slots;n++){const x=val(k,n);if(x==null){if(seg.length)segs.push(seg);seg=[];}else seg.push([X(n),Y(x)]);}if(seg.length)segs.push(seg);
-      for(const sg of segs)if(sg.length>1)svg+=`<polyline fill="none" stroke="${c}" stroke-width="2" points="${sg.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join(' ')}"/>`;
-      const every=Math.max(1,Math.ceil(slots/12)),keep=new Set([pts[0].n,pts[pts.length-1].n,pts.find(p=>p.x===mn).n,pts.find(p=>p.x===mx).n]);
-      for(const p of pts){const cx=X(p.n),cy=Y(p.x);svg+=`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="${c}" stroke="#fff" stroke-width="1.5"><title>${esc(name)} ${esc(lbl(p.n))}: ${esc(fmt(p.x))}</title></circle>`;
-        if(p.n%every===0||keep.has(p.n))svg+=`<text class="prod-ov-pv" x="${cx.toFixed(1)}" y="${(cy-8).toFixed(1)}" text-anchor="middle">${esc(fmt(p.x))}</text>`;}
+      // continuous line: solid between consecutive months, dashed connector across missing months
+      for(let i=1;i<pts.length;i++){const A=pts[i-1],B=pts[i],gap=B.n-A.n>1;
+        svg+=`<line x1="${X(A.n).toFixed(1)}" y1="${Y(A.x).toFixed(1)}" x2="${X(B.n).toFixed(1)}" y2="${Y(B.x).toFixed(1)}" stroke="${c}" stroke-width="2"${gap?' stroke-dasharray="4 3" opacity=".5" class="prod-ov-gap"':''}/>`;}
+      // labels only on first/last/min/max, alternate above/below, drop collisions (<28px)
+      const want=[pts[0],pts.find(p=>p.x===mx),pts.find(p=>p.x===mn),pts[pts.length-1]].filter((p,i,a)=>a.indexOf(p)===i).sort((a,b)=>a.n-b.n);
+      const shown=[];for(const p of want){const prev=shown[shown.length-1];if(prev&&Math.abs(X(p.n)-X(prev.n))<28){if(p===pts[pts.length-1]||p.x===mx){shown[shown.length-1]=p;}continue;}shown.push(p);}
+      const lab=new Set(shown.map(p=>p.n));let alt=0;
+      for(const p of pts){const cx=X(p.n),cy=Y(p.x);svg+=`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.5" fill="${c}" stroke="#fff" stroke-width="1.5"><title>${esc(name)} ${esc(lbl(p.n))}: ${esc(fmt(p.x))}</title></circle>`;
+        if(lab.has(p.n)){const above=(alt++%2===0);svg+=`<text class="prod-ov-pv" x="${cx.toFixed(1)}" y="${(above?cy-7:cy+14).toFixed(1)}" text-anchor="middle">${esc(fmt(p.x))}</text>`;}}
       y0+=lhh;
     });
     const H=h-bot-top;
@@ -356,6 +360,7 @@
     o.loading=0;refreshOv();
   }
   let lastTitle='';
+  function setSync(v){const n=$('prodRefresh');if(!n||!n.setAttribute)return;if(v)n.setAttribute('data-sync',v);else n.removeAttribute('data-sync');}
   function renderView(){
     const {t,s}=findSub(state.topic,state.sub);state.topic=t.id;state.sub=s.id;
     renderStatus();
@@ -371,7 +376,7 @@
     if(!from||!to){setState('error','กรุณาเลือกช่วงวันที่ให้ครบ',true);return;}
     if(from>to){setState('error','วันที่เริ่มต้องไม่อยู่หลังวันที่สิ้นสุด',true);return;}
     const controller=new AbortController();state.controller=controller;state.range={from,to};
-    setState('loading',`กำลังโหลดข้อมูล ${from} ถึง ${to}…`);$('prodFresh').textContent='กำลังโหลด';
+    setState('loading',`กำลังโหลดข้อมูล ${from} ถึง ${to}…`);setSync('');$('prodFresh').textContent='กำลังโหลด';
     try{
       const monthFrom=monthStart(from),monthTo=monthStart(to);
       const jobs=[
@@ -397,7 +402,7 @@
       if(err?.name==='AbortError')return;
       if(Number(err?.status)===401){try{await state.sb.auth.signOut();}catch(_){}return;}
       console.error('Productivity summary load failed');
-      setState('error','โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่',true);$('prodFresh').textContent='โหลดไม่สำเร็จ';
+      setState('error','โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่',true);$('prodFresh').textContent='โหลดไม่สำเร็จ';setSync('bad');
     }
   }
   // ---- single date-range picker (hidden #prodFrom/#prodTo stay the source of truth) ----
@@ -422,7 +427,7 @@
     const btn=$('prodRangeBtn'),pop=$('prodRangePop');if(!btn||!pop)return;
     const from=()=>$('prodFrom').value,to=()=>$('prodTo').value;
     let view={y:0,m:0},pk={start:null,end:null};
-    const label=()=>{const sp=btn.querySelector('span');if(sp)sp.textContent=rangeLabel(from(),to());};
+    const label=()=>{const sp=btn.querySelector('span');if(sp)sp.textContent=rangeLabel(from(),to());if(btn.setAttribute){const L=rangeLabel(from(),to());btn.setAttribute('title',L);btn.setAttribute('aria-label',L);}};
     const draw=hover=>{const c=pop.querySelector('.prod-cal');if(c)c.innerHTML=calHtml(view.y,view.m,pk,hover);};
     const apply=(f,t)=>{$('prodFrom').value=f;$('prodTo').value=t;label();close();load(false);};
     function close(){if(pop.hidden)return;pop.hidden=true;btn.setAttribute('aria-expanded','false');}

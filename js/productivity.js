@@ -78,6 +78,60 @@
     ]);
   }
   const monthlyPanel=d=>panel('รายเดือน',barChart(d.monthly,r=>String(r.month_start||'').slice(0,7),[['Inbound','inbound_units',C_IN],['Putaway','putaway_units',C_PUT],['Outbound','outbound_units',C_OUT]],'Monthly KPI values, beta'),true,'สูตรคอลัมน์กราฟยังไม่ยืนยัน แสดงเป็นค่าทดลอง');
+  // OVERVIEW (Looker original). Targets live here only; never hardcode screenshot values.
+  const TARGETS={inboundHoursPerContainer:1,putawayPerHour:64,outboundPerHour:78};
+  const TH_MONTHS=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  const pctOf=(actual,target)=>actual==null||!target?null:Math.round(Math.min(actual/target,1)*100);
+  function gauge(pct){
+    const has=pct!=null,r=40,len=Math.PI*r,off=has?len*(1-pct/100):len;
+    return `<svg class="prod-gauge" viewBox="0 0 100 58" role="img" aria-label="${has?pct+'%':'-'}"><path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="#e0e0e0" stroke-width="10"/><path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="#4CAF50" stroke-width="10" stroke-dasharray="${len.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/><text x="50" y="48" text-anchor="middle">${has?pct+'%':'-'}</text></svg>`;
+  }
+  function ovCard(cls,title,m1,m2,pct,rate,target){
+    const sub=([l,v])=>`<div><small>${esc(l)}</small><b>${esc(v)}</b></div>`;
+    return `<article class="prod-ov-card ${cls}"><header>${esc(title)}</header><div class="prod-ov-metrics">${sub(m1)}<i></i>${sub(m2)}</div>${gauge(pct)}<div class="prod-ov-rate">${esc(rate)}</div><div class="prod-ov-target">Target : ${esc(target)}</div></article>`;
+  }
+  function monthSeries(d){
+    const m=new Map();for(const r of d.monthly||[]){const k=String(r.month_start||'').slice(0,7);if(k)m.set(k,r);}
+    const keys=[...m.keys()].sort();return keys.map(k=>({key:k,label:TH_MONTHS[Number(k.slice(5,7))-1]||k,r:m.get(k)}));
+  }
+  function lineChart(d){
+    const rows=monthSeries(d);if(!rows.length)return '<p class="prod-muted">-</p>';
+    const S=[['INBOUND','inbound_units','#3949AB'],['PUTAWAY','putaway_units','#E57373'],['OUTBOUND','outbound_units','#2E7D32']];
+    const w=760,h=240,padL=16,padR=44,padT=14,padB=30,max=Math.max(1,...rows.flatMap(x=>S.map(q=>Number(x.r[q[1]])||0)));
+    const X=i=>padL+(rows.length===1?(w-padL-padR)/2:i*(w-padL-padR)/(rows.length-1)),Y=v=>padT+(h-padT-padB)*(1-v/max);
+    let svg=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Overview monthly">`;
+    for(let g=0;g<=4;g++){const v=max*g/4,y=Y(v);svg+=`<line x1="${padL}" x2="${w-padR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#eee"/><text x="${w-padR+6}" y="${(y+4).toFixed(1)}">${v>=1000?(v/1000).toFixed(1).replace('.0','')+'K':Math.round(v)}</text>`;}
+    for(const [label,key,color] of S){svg+=`<polyline fill="none" stroke="${color}" stroke-width="2" points="${rows.map((x,i)=>`${X(i).toFixed(1)},${Y(Number(x.r[key])||0).toFixed(1)}`).join(' ')}"/>`;rows.forEach((x,i)=>{const v=Number(x.r[key])||0;svg+=`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3" fill="${color}"><title>${esc(label)} ${esc(x.label)}: ${esc(fmt(v))}</title></circle>`;});}
+    rows.forEach((x,i)=>{svg+=`<text x="${X(i).toFixed(1)}" y="${h-8}" text-anchor="middle">${esc(x.label)}</text>`;});
+    return svg+`</svg><div class="prod-legend prod-ov-legend">${S.map(([l,,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join('')}</div>`;
+  }
+  function stockBars(d){
+    const by=new Map();for(const r of [...(d.stock||[])].sort((a,b)=>String(a.snapshot_date).localeCompare(String(b.snapshot_date)))){if(r.unit_stock!=null)by.set(String(r.snapshot_date).slice(0,7),Number(r.unit_stock));}
+    const keys=[...by.keys()].sort();if(!keys.length)return '<p class="prod-muted">-</p>';
+    const max=Math.max(1,...by.values());
+    return `<div class="prod-ov-bars">${keys.map(k=>`<div><span>${esc(TH_MONTHS[Number(k.slice(5,7))-1]||k)}</span><div class="prod-ov-track"><div style="width:${Math.max(4,by.get(k)/max*100).toFixed(1)}%">${esc(fmt(by.get(k)))}</div></div></div>`).join('')}</div>`;
+  }
+  function overviewOriginal(d){
+    const o=d.overview,containers=sum(o,'inbound_containers'),units=sum(o,'inbound_units'),inH=sum(o,'inbound_hours');
+    const putU=sum(o,'putaway_units'),putH=sum(o,'putaway_minutes')/60,outU=sum(o,'outbound_units'),outH=sum(o,'outbound_minutes')/60;
+    const inPer=containers?inH/containers:null,putR=putH?putU/putH:null,outR=outH?outU/outH:null;
+    const onHand=[...o].reverse().find(r=>r.on_hand!=null)?.on_hand;
+    const stockLast=[...(d.stock||[])].sort((a,b)=>String(a.snapshot_date).localeCompare(String(b.snapshot_date))).pop();
+    const stockV=onHand??(stockLast?stockLast.unit_stock:null);
+    const pcts=[pctOf(inPer,TARGETS.inboundHoursPerContainer),pctOf(putR,TARGETS.putawayPerHour),pctOf(outR,TARGETS.outboundPerHour)];
+    const known=pcts.filter(x=>x!=null),onTarget=known.length?Math.round(known.filter(x=>x>=100).length/known.length*100):null;
+    const rg=state&&state.range,wh=(state&&state.wh)||'A';
+    const dates=rg?`${rg.from} - ${rg.to}`:'-';
+    const per=(v,u)=>v==null?'-':`${fmt(v)} ${u}`;
+    const cardsHtml=[
+      ovCard('inb','INBOUND',['Container',fmt(containers)],['Units',fmt(units)],pcts[0],inPer==null?'-':`${inPer.toFixed(1)} hr/container`,`${TARGETS.inboundHoursPerContainer} hr/container`),
+      ovCard('put','PUTAWAY',['Hours',fmt(putH)],['Units',fmt(putU)],pcts[1],per(putR,'units/hr'),`${TARGETS.putawayPerHour} units/hr`),
+      ovCard('out','OUTBOUND',['Hours',fmt(outH)],['Units',fmt(outU)],pcts[2],per(outR,'units/hr'),`${TARGETS.outboundPerHour} units/hr`),
+      ovCard('stk','STOCK ON HAND',['Target','-'],['Actual',stockV==null?'-':fmt(stockV)],null,'-','-'),
+      ovCard('rej','Reject Transport QC',['Reject','-'],['Cases','-'],null,'-','-')
+    ].join('');
+    return `<div class="prod-ov"><div class="prod-ov-banner"><div><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div></div><div class="prod-ov-cards">${cardsHtml}</div><div class="prod-ov-bottom"><section class="prod-ov-line"><h2>Overview monthly</h2>${lineChart(d)}</section><section class="prod-ov-stock"><h2>STOCK ON HAND</h2>${stockBars(d)}</section></div></div>`;
+  }
   const dayLabel=r=>String(r.work_date||'').slice(5);
   function receiveDaily(d,basis){return d.receive.filter(r=>r.basis===basis);}
   function receivePage(d,basis,title){
@@ -129,7 +183,7 @@
   }
   function soon(t,s){return `<div class="prod-soon"><b>เร็วๆ นี้</b>${esc(t.label)} · ${esc(s.label)}<br>ยังไม่มีข้อมูลซิงก์จากชีต</div>`;}
   const PAGES={
-    'overview|overall':d=>overallCards(d)+monthlyPanel(d),
+    'overview|overall':overviewOriginal,
     'overview|productivity':overviewProductivity,
     'overview|daily':overviewDaily,
     'receive|wms':d=>receivePage(d,'wms','Date WMS.R'),

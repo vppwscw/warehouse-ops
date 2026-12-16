@@ -47,8 +47,14 @@ for(const t of p.TOPICS)for(const s of t.subs){
   else assert.ok(!out.includes('prod-soon'),`${t.id}|${s.id} has content`);
 }
 assert.match(p.renderPage('receive','location',D),/&lt;img src=x/);
-assert.match(p.renderPage('overview','overall',D),/STOCK ON HAND<span class="prod-beta">beta<\/span>[\s\S]*?3,421/);
-assert.match(p.renderPage('overview','overall',EMPTY),/STOCK ON HAND<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">-/);
+const OV=p.renderPage('overview','overall',D),OV0=p.renderPage('overview','overall',EMPTY);
+assert.match(OV,/Warehouse A KPI Overview/);
+assert.match(OV,/INBOUND[\s\S]*PUTAWAY[\s\S]*OUTBOUND[\s\S]*STOCK ON HAND[\s\S]*Reject Transport QC/,'5 cards in order');
+assert.match(OV,/Target : 64 units\/hr/);assert.match(OV,/Target : 78 units\/hr/);
+assert.match(OV,/<b>3,421<\/b>/,'stock actual');
+assert.match(OV,/<polyline/,'monthly line chart');
+assert.match(OV0,/Overall Performance \| - On Target/,'no data -> no fake 100%');
+assert.ok(!/>1,314<|>760</.test(OV+OV0),'no screenshot values');
 assert.match(p.renderPage('pick','daily',D),/Pick : Unit \(NEW PL\)[\s\S]*?>40<small>units/);
 assert.match(p.renderPage('pick','daily',D),/<td>2026-12-02<\/td><td>0<\/td><td>0<\/td><td>-<\/td>/,'zero hours -> dash');
 assert.match(p.renderPage('putaway','daily',D),/Putaway Excl OT[\s\S]*?>90<small>units/);

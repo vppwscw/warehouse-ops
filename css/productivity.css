@@ -91,3 +91,4 @@
 @media(max-width:900px){.prod-ov-cards{grid-template-columns:repeat(2,1fr)}.prod-ov-bottom{grid-template-columns:1fr}}
 @media(max-width:520px){.prod-ov-cards{grid-template-columns:1fr}}
 .prod-ov-empty .prod-ov-val{color:var(--ink-3);font-weight:400}
+.prod-ov-note{margin-top:4px;font-size:11px;color:var(--ink-3)}

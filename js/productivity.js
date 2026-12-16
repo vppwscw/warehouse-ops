@@ -86,9 +86,9 @@
     const has=pct!=null,r=40,len=Math.PI*r,off=has?len*(1-pct/100):len;
     return `<svg class="prod-gauge" viewBox="0 0 100 58" role="img" aria-label="${has?pct+'%':'-'}"><path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="var(--surface-3,#E4E8ED)" stroke-width="10"/><path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="currentColor" stroke-width="10" stroke-dasharray="${len.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/><text x="50" y="48" text-anchor="middle">${has?pct+'%':'-'}</text></svg>`;
   }
-  function ovCard(cls,title,m1,m2,pct,rate,target){
+  function ovCard(cls,title,m1,m2,pct,rate,target,note){
     const sub=([l,v])=>`<div><small>${esc(l)}</small><b>${esc(v)}</b></div>`;
-    return `<article class="prod-ov-card ${cls}"><header>${esc(title)}</header><div class="prod-ov-metrics">${sub(m1)}${sub(m2)}</div>${gauge(pct)}<div class="prod-ov-rate">${esc(rate)}</div><div class="prod-ov-target">Target : ${esc(target)}</div></article>`;
+    return `<article class="prod-ov-card ${cls}"><header>${esc(title)}</header><div class="prod-ov-metrics">${sub(m1)}${sub(m2)}</div>${gauge(pct)}<div class="prod-ov-rate">${esc(rate)}</div><div class="prod-ov-target">Target : ${esc(target)}</div>${note?`<div class="prod-ov-note">${esc(note)}</div>`:''}</article>`;
   }
   // Bottom charts: own year fetch (independent of toolbar range), Year > Month > Day drill-down.
   const MONTH_KEYS=['inbound_units','putaway_units','outbound_units'];
@@ -177,7 +177,11 @@
     const inPer=containers?inH/containers:null,putR=putH?putU/putH:null,outR=outH?outU/outH:null;
     const onHand=[...o].reverse().find(r=>r.on_hand!=null)?.on_hand;
     const stockLast=[...(d.stock||[])].sort((a,b)=>String(a.snapshot_date).localeCompare(String(b.snapshot_date))).pop();
-    const stockV=onHand??(stockLast?stockLast.unit_stock:null);
+    // Range data first; else latest value from the own-year cache (toolbar range may hold no snapshot/on_hand rows).
+    const yc=(typeof ovState==='function'&&ovState().cache[ovState().year])||{daily:[],monthly:[],stock:[]};
+    const ycOn=[...(yc.daily||[])].reverse().find(r=>r.on_hand!=null)?.on_hand??[...(yc.monthly||[])].reverse().find(r=>r.on_hand!=null)?.on_hand;
+    const ycStock=[...(yc.stock||[])].filter(r=>r.unit_stock!=null).sort((a,b)=>String(a.snapshot_date).localeCompare(String(b.snapshot_date))).pop();
+    const stockV=onHand??(stockLast?stockLast.unit_stock:null)??ycOn??(ycStock?ycStock.unit_stock:null);
     const pcts=[pctOf(inPer,TARGETS.inboundHoursPerContainer),pctOf(putR,TARGETS.putawayPerHour),pctOf(outR,TARGETS.outboundPerHour)];
     const known=pcts.filter(x=>x!=null),onTarget=known.length?Math.round(known.filter(x=>x>=100).length/known.length*100):null;
     const rg=state&&state.range,wh=(state&&state.wh)||'A';
@@ -187,8 +191,8 @@
       ovCard('inb','INBOUND',['Container',fmt(containers)],['Units',fmt(units)],pcts[0],inPer==null?'-':`${inPer.toFixed(1)} hr/container`,`${TARGETS.inboundHoursPerContainer} hr/container`),
       ovCard('put','PUTAWAY',['Hours',fmt(putH)],['Units',fmt(putU)],pcts[1],per(putR,'units/hr'),`${TARGETS.putawayPerHour} units/hr`),
       ovCard('out','OUTBOUND',['Hours',fmt(outH)],['Units',fmt(outU)],pcts[2],per(outR,'units/hr'),`${TARGETS.outboundPerHour} units/hr`),
-      ovCard('stk','STOCK ON HAND',['Target','-'],['Actual',stockV==null?'-':fmt(stockV)],null,'-','-'),
-      ovCard('rej','Reject Transport QC',['Reject','-'],['Cases','-'],null,'-','-')
+      ovCard('stk','STOCK ON HAND',['Target','-'],['Actual',stockV==null?'-':fmt(stockV)],null,'-','-',stockV==null?'ยังไม่มีข้อมูล':''),
+      ovCard('rej','Reject Transport QC',['Reject','-'],['Cases','-'],null,'-','-','ยังไม่มีข้อมูล')
     ].join('');
     return `<div class="prod-ov"><div class="prod-ov-banner"><div><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div></div><div class="prod-ov-cards">${cardsHtml}</div>${renderBottom(ovState().cache[ovState().year],ovState())}</div>`;
   }

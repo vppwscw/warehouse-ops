@@ -52,6 +52,7 @@ assert.match(OV,/Warehouse A KPI Overview/);
 assert.match(OV,/INBOUND[\s\S]*PUTAWAY[\s\S]*OUTBOUND[\s\S]*STOCK ON HAND[\s\S]*Reject Transport QC/,'5 cards in order');
 assert.match(OV,/Target : 64 units\/hr/);assert.match(OV,/Target : 78 units\/hr/);
 assert.match(OV,/<b>3,421<\/b>/,'stock actual');
+assert.match(p.renderPage('overview','overall',EMPTY),/ยังไม่มีข้อมูล/,'no-data note');
 const DD={monthly:[],daily:[{work_date:'2026-11-03',inbound_units:10,putaway_units:5,outbound_units:1},{work_date:'2026-11-20',inbound_units:20,putaway_units:5,outbound_units:2},{work_date:'2026-12-02',inbound_units:7,putaway_units:0,outbound_units:3}],stock:[{snapshot_date:'2026-11-03',unit_stock:5},{snapshot_date:'2026-11-20',unit_stock:9},{snapshot_date:'2026-12-02',unit_stock:12}]};
 const yv=p.ovView(DD,2026,null),mv=p.ovView(DD,2026,11);
 assert.deepEqual(yv.line.map(r=>[r.n,r.inbound_units]),[[11,30],[12,7]],'monthly fallback aggregates daily');
@@ -104,7 +105,7 @@ assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.m
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=12/);assert.match(html,/js\/productivity\.js\?v=10/);
+assert.match(html,/css\/productivity\.css\?v=13/);assert.match(html,/js\/productivity\.js\?v=11/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));

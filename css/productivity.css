@@ -92,3 +92,13 @@
 @media(max-width:520px){.prod-ov-cards{grid-template-columns:1fr}}
 .prod-ov-empty .prod-ov-val{color:var(--ink-3);font-weight:400}
 .prod-ov-note{margin-top:4px;font-size:11px;color:var(--ink-3)}
+/* step23: lanes chart + stock panel same height */
+.prod-ov-bottom{align-items:stretch}
+.prod-ov-line svg text.prod-ov-lane{font:700 12px 'IBM Plex Sans Thai',sans-serif}
+.prod-ov-line svg text.prod-ov-pv{font:600 11px 'IBM Plex Mono',monospace;fill:var(--ink)}
+.prod-ov-line svg text.prod-ov-nodata{font:italic 12px 'IBM Plex Sans Thai',sans-serif;fill:var(--ink-3)}
+.prod-ov-col:hover rect,.prod-ov-col:focus rect{fill:var(--accent-wash);opacity:.6}
+.prod-ov-stock{display:flex;flex-direction:column}
+.prod-ov-stock .prod-ov-bars{flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:8px 12px}
+.prod-ov-stock .prod-ov-bars>div{margin:0;flex:1;min-height:14px}
+@media(max-width:900px){.prod-ov-line svg{min-width:640px}.prod-ov-line{overflow-x:auto}}

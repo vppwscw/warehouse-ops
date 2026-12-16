@@ -103,8 +103,10 @@
     const dd=data||{monthly:[],daily:[],stock:[]},yk=String(year),mk=month?`${yk}-${String(month).padStart(2,'0')}`:null;
     const stockSorted=[...(dd.stock||[])].filter(r=>r.unit_stock!=null).sort((a,b)=>String(a.snapshot_date).localeCompare(String(b.snapshot_date)));
     if(!mk){
-      const src=(dd.monthly&&dd.monthly.length)?dd.monthly:monthlyFromDaily(dd.daily);
-      const line=src.filter(r=>String(r.month_start).slice(0,4)===yk).map(r=>({n:Number(String(r.month_start).slice(5,7)),label:monthLabel(Number(String(r.month_start).slice(5,7))),inbound_units:Number(r.inbound_units)||0,putaway_units:Number(r.putaway_units)||0,outbound_units:Number(r.outbound_units)||0})).sort((a,b)=>a.n-b.n);
+      // Per-month merge: monthly row first; any month missing, or a series stored as 0 while daily rows sum > 0, uses the daily aggregate. 0 everywhere = gap (null), never a fake point.
+      const mm=new Map((dd.monthly||[]).map(r=>[String(r.month_start).slice(0,7),r])),dm=new Map(monthlyFromDaily((dd.daily||[]).filter(r=>String(r.work_date).slice(0,4)===yk)).map(r=>[String(r.month_start).slice(0,7),r]));
+      const line=[];
+      for(let n=1;n<=12;n++){const k=`${yk}-${String(n).padStart(2,'0')}`,m=mm.get(k),d=dm.get(k);if(!m&&!d)continue;const row={n,label:monthLabel(n)};for(const f of MONTH_KEYS){let v=m?Number(m[f])||0:0;if(!(v>0)&&d&&d[f]>0)v=d[f];row[f]=v>0?v:null;}line.push(row);}
       const last=new Map();for(const r of stockSorted){if(String(r.snapshot_date).slice(0,4)===yk)last.set(Number(String(r.snapshot_date).slice(5,7)),{v:Number(r.unit_stock),d:r.deduct_order==null?null:Number(r.deduct_order)});}
       // Fallback when a month has no stock snapshot: OVERVIEW DATA on_hand (monthly row, else last daily row of that month). No deduct split.
       const oh=new Map();
@@ -113,7 +115,7 @@
       const stock=[];for(let n=1;n<=12;n++){const v=last.get(n);stock.push(v?{n,label:monthLabel(n),value:v.v,deduct:v.d}:oh.has(n)?{n,label:monthLabel(n),value:oh.get(n),deduct:null}:{n,label:monthLabel(n),value:null,deduct:null});}
       return {line,stock};
     }
-    const line=(dd.daily||[]).filter(r=>String(r.work_date).slice(0,7)===mk).map(r=>({n:Number(String(r.work_date).slice(8,10)),label:String(Number(String(r.work_date).slice(8,10))),inbound_units:Number(r.inbound_units)||0,putaway_units:Number(r.putaway_units)||0,outbound_units:Number(r.outbound_units)||0})).sort((a,b)=>a.n-b.n);
+    const line=(dd.daily||[]).filter(r=>String(r.work_date).slice(0,7)===mk).map(r=>({n:Number(String(r.work_date).slice(8,10)),label:String(Number(String(r.work_date).slice(8,10))),inbound_units:Number(r.inbound_units)||null,putaway_units:Number(r.putaway_units)||null,outbound_units:Number(r.outbound_units)||null})).sort((a,b)=>a.n-b.n);
     const stock=stockSorted.filter(r=>String(r.snapshot_date).slice(0,7)===mk).map(r=>({n:Number(String(r.snapshot_date).slice(8,10)),label:String(Number(String(r.snapshot_date).slice(8,10))),value:Number(r.unit_stock),deduct:r.deduct_order==null?null:Number(r.deduct_order)}));
     return {line,stock};
   }
@@ -135,28 +137,33 @@
     raw.map((r,i)=>[r-fl[i],i]).sort((x,y)=>y[0]-x[0]).slice(0,left).forEach(([,i])=>{fl[i]++;});
     return fl;
   }
-  function stackedColumns(rows,ov){
-    const mode=ov.mode==='units'?'units':'pct';
-    if(!rows.some(r=>SER.some(q=>r[q[1]]>0)))return '<p class="prod-muted">-</p>';
-    const w=760,h=250,padL=40,padR=8,padT=10,padB=26,ph=h-padT-padB,slot=(w-padL-padR)/rows.length,bw=Math.max(6,Math.min(46,slot*0.64));
-    const totals=rows.map(r=>SER.reduce((n,q)=>n+r[q[1]],0)),max=mode==='pct'?100:Math.max(1,...totals);
-    let svg=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Overview monthly">`;
-    for(let g=0;g<=4;g++){const v=max*g/4,y=padT+ph*(1-g/4);svg+=`<line x1="${padL}" x2="${w-padR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="var(--line,#DCE0E6)"/><text x="${padL-6}" y="${(y+4).toFixed(1)}" text-anchor="end">${mode==='pct'?Math.round(v)+'%':(v>=1000?(v/1000).toFixed(1).replace('.0','')+'K':Math.round(v))}</text>`;}
-    rows.forEach((r,i)=>{
-      const vals=SER.map(q=>r[q[1]]),sh=pctShares(vals),x=padL+i*slot+(slot-bw)/2;
-      svg+=`<text x="${(x+bw/2).toFixed(1)}" y="${h-8}" text-anchor="middle">${esc(r.label)}</text>`;
-      if(!sh)return;
-      const aria=`${r.label} ${SER.map((q,k)=>`${q[0]} ${sh[k]}%`).join(' ')}`;
-      let y=padT+ph;svg+=`<g class="prod-ov-col" tabindex="0" role="button" data-ov-drill="${r.n}" aria-label="${esc(aria)}"><title>${esc(r.label)}: ${SER.map((q,k)=>`${q[0]} ${fmt(vals[k])} (${sh[k]}%)`).join(' · ')}</title>`;
-      for(let k=SER.length-1;k>=0;k--){ // bottom -> top: Outbound, Putaway, Inbound
-        const frac=mode==='pct'?sh[k]/100:vals[k]/max,sh_=ph*frac;if(sh_<=0)continue;y-=sh_;
-        svg+=`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${sh_.toFixed(1)}" rx="3" fill="${SER[k][2]}" stroke="#fff" stroke-width="1"/>`;
-        if(sh_>=16&&bw>=22)svg+=`<text class="prod-ov-seg" x="${(x+bw/2).toFixed(1)}" y="${(y+sh_/2+4).toFixed(1)}" text-anchor="middle">${mode==='pct'?sh[k]+'%':esc(fmt(vals[k]))}</text>`;
-      }
-      svg+='</g>';
+  const LANES=[['INBOUND','inbound_units','#1B5E8C'],['PUTAWAY','putaway_units','#2E8B6E'],['OUTBOUND','outbound_units','#C9821A'],['STOCK ON HAND','stock','#3C7A89'],['Reject Transport QC','qc','#B3392F']];
+  /** 5 lanes (small multiples) in one SVG; each lane has its own min..max scale, no Y-axis numbers; null = gap (polyline breaks). */
+  function laneChart(v,ov){
+    const slots=ov.month?new Date(ov.year,ov.month,0).getDate():12,w=760,labW=96,padR=14,lh=72,qh=56,top=6,bot=24;
+    const heights=LANES.map((l,i)=>i===4?qh:lh),h=top+heights.reduce((a,b)=>a+b,0)+bot,slot=(w-labW-padR)/slots;
+    const byN=new Map((v.line||[]).map(r=>[r.n,r])),stk=new Map((v.stock||[]).filter(r=>r.value!=null).map(r=>[r.n,r.value]));
+    const val=(k,n)=>k==='stock'?(stk.has(n)?stk.get(n):null):k==='qc'?null:(byN.get(n)?byN.get(n)[k]:null);
+    const lbl=n=>ov.month?String(n):monthLabel(n);
+    let svg=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Overview monthly">`,y0=top;
+    LANES.forEach(([name,k,c],li)=>{
+      const lhh=heights[li],pts=[];for(let n=1;n<=slots;n++){const x=val(k,n);if(x!=null)pts.push({n,x});}
+      svg+=`<rect x="0" y="${y0}" width="${w}" height="${lhh}" fill="${li%2?'#F8FAFB':'#fff'}"/><line x1="0" x2="${w}" y1="${y0+lhh}" y2="${y0+lhh}" stroke="var(--line,#DCE0E6)"/><text class="prod-ov-lane" x="10" y="${y0+lhh/2+4}" fill="${c}">${esc(name)}</text>`;
+      if(!pts.length){svg+=`<text class="prod-ov-nodata" x="${labW+(w-labW-padR)/2}" y="${y0+lhh/2+4}" text-anchor="middle">ยังไม่มีข้อมูล</text>`;y0+=lhh;return;}
+      const mn=Math.min(...pts.map(p=>p.x)),mx=Math.max(...pts.map(p=>p.x)),pad=lhh*0.28,inner=lhh-pad*2;
+      const X=n=>labW+(n-0.5)*slot,Y=x=>mx===mn?y0+lhh/2:y0+pad+inner*(1-(x-mn)/(mx-mn));
+      let seg=[],segs=[];for(let n=1;n<=slots;n++){const x=val(k,n);if(x==null){if(seg.length)segs.push(seg);seg=[];}else seg.push([X(n),Y(x)]);}if(seg.length)segs.push(seg);
+      for(const sg of segs)if(sg.length>1)svg+=`<polyline fill="none" stroke="${c}" stroke-width="2" points="${sg.map(q=>q[0].toFixed(1)+','+q[1].toFixed(1)).join(' ')}"/>`;
+      const every=Math.max(1,Math.ceil(slots/12)),keep=new Set([pts[0].n,pts[pts.length-1].n,pts.find(p=>p.x===mn).n,pts.find(p=>p.x===mx).n]);
+      for(const p of pts){const cx=X(p.n),cy=Y(p.x);svg+=`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="${c}" stroke="#fff" stroke-width="1.5"><title>${esc(name)} ${esc(lbl(p.n))}: ${esc(fmt(p.x))}</title></circle>`;
+        if(p.n%every===0||keep.has(p.n))svg+=`<text class="prod-ov-pv" x="${cx.toFixed(1)}" y="${(cy-8).toFixed(1)}" text-anchor="middle">${esc(fmt(p.x))}</text>`;}
+      y0+=lhh;
     });
-    const tot=SER.map((q,k)=>rows.reduce((n,r)=>n+r[q[1]],0)),all=tot.reduce((n,v)=>n+v,0)||1;
-    return svg+`</svg><div class="prod-legend prod-ov-legend">${SER.map(([l,,c],k)=>`<span><i style="background:${c}"></i>${l} ${mode==='pct'?Math.round(tot[k]/all*100)+'%':esc(fmt(tot[k]))}</span>`).join('')}</div>`;
+    const H=h-bot-top;
+    for(let n=1;n<=slots;n++){const x=labW+(n-1)*slot;
+      const aria=`${lbl(n)} ${LANES.slice(0,4).map(([nm,k])=>{const x2=val(k,n);return x2==null?null:`${nm} ${fmt(x2)}`;}).filter(Boolean).join(' ')||'ไม่มีข้อมูล'}`;
+      svg+=`<g class="prod-ov-col" tabindex="0" role="button" data-ov-drill="${n}" aria-label="${esc(aria)}"><rect x="${x.toFixed(1)}" y="${top}" width="${slot.toFixed(1)}" height="${H}" fill="transparent"/><title>${esc(aria)}</title></g><text x="${(x+slot/2).toFixed(1)}" y="${h-8}" text-anchor="middle">${esc(lbl(n))}</text>`;}
+    return svg+'</svg>';
   }
   function stockBars(rows){
     if(!rows.some(r=>r.value!=null))return '<p class="prod-muted">-</p>';
@@ -168,8 +175,8 @@
   function renderBottom(data,ov){
     let body1,body2;
     if(!data){body1=body2='<p class="prod-muted">กำลังโหลด…</p>';}
-    else{const v=ovView(data,ov.year,ov.month);body1=stackedColumns(v.line,ov);body2=stockBars(v.stock);}
-    return `<div class="prod-ov-bottom" id="prodOvBottom"><section class="prod-ov-line"><h2>Overview monthly ${crumbs(ov)}${ovSelects(ov)}<span class="prod-ov-mode" role="group" aria-label="โหมด"><button type="button" data-ov-mode="pct" aria-pressed="${ov.mode!=='units'}">สัดส่วน %</button><button type="button" data-ov-mode="units" aria-pressed="${ov.mode==='units'}">จำนวนหน่วย</button></span></h2>${body1}</section><section class="prod-ov-stock"><h2>STOCK ON HAND ${crumbs(ov)}</h2>${body2}</section></div>`;
+    else{const v=ovView(data,ov.year,ov.month);body1=laneChart(v,ov);body2=stockBars(v.stock);}
+    return `<div class="prod-ov-bottom" id="prodOvBottom"><section class="prod-ov-line"><h2>Overview monthly ${crumbs(ov)}${ovSelects(ov)}</h2>${body1}</section><section class="prod-ov-stock"><h2>STOCK ON HAND ${crumbs(ov)}</h2>${body2}</section></div>`;
   }
   function overviewOriginal(d){
     const o=d.overview,containers=sum(o,'inbound_containers'),units=sum(o,'inbound_units'),inH=sum(o,'inbound_hours');

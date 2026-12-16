@@ -62,9 +62,13 @@ assert.match(p.renderBottom(DD,{year:2026,month:null}),/prod-ov-empty/,'empty mo
 assert.deepEqual(mv.line.map(r=>r.n),[3,20],'day drill');assert.equal(mv.stock.length,2);
 assert.equal(p.ovView(DD,2025,null).line.length,0,'other year empty');
 const BT=p.renderBottom(DD,{year:2026,month:null});
-assert.match(BT,/prod-ov-col/);assert.ok(!BT.includes('<polyline'),'flat stacked, no line');assert.match(BT,/data-ov-mode="units"/);assert.match(BT,/data-ov-drill="11"/);assert.match(BT,/data-ov-year/);assert.match(BT,/(\d+)%/);
+assert.match(BT,/prod-ov-col/);assert.match(BT,/<polyline|<circle/);assert.ok(!BT.includes('data-ov-mode'),'toggle dropped');assert.match(BT,/data-ov-drill="11"/);assert.match(BT,/data-ov-year/);
+for(const nm of ['INBOUND','PUTAWAY','OUTBOUND','STOCK ON HAND','Reject Transport QC'])assert.ok(BT.includes('>'+nm+'</text>'),'lane '+nm);
+assert.match(BT,/ยังไม่มีข้อมูล/,'QC lane no data');assert.ok(!/class="prod-ov-yax|%<\/text>/.test(BT),'no y-axis labels');
+{const mo=p.ovView({monthly:[{month_start:'2026-10-01',inbound_units:0,putaway_units:5,outbound_units:96}],daily:[{work_date:'2026-10-03',inbound_units:30,putaway_units:2,outbound_units:1},{work_date:'2026-12-04',inbound_units:7,putaway_units:0,outbound_units:0}],stock:[]},2026,null).line;
+assert.equal(mo.find(r=>r.n===10).inbound_units,30,'monthly 0 -> daily sum');assert.equal(mo.find(r=>r.n===12).inbound_units,7,'missing month -> daily aggregate');assert.equal(mo.find(r=>r.n===12).putaway_units,null,'zero = gap not 0');}
 assert.deepEqual(p.pctShares([1,1,1]).reduce((a,b)=>a+b,0),100,'shares sum to 100');assert.equal(p.pctShares([0,0,0]),null,'zero total = gap');
-assert.match(p.renderBottom(DD,{year:2026,month:null,mode:'units'}),/prod-ov-col/);
+assert.match(p.renderBottom(DD,{year:2026,month:null}),/prod-ov-col/);
 assert.match(p.renderBottom({monthly:[],daily:[],stock:[{snapshot_date:'2026-12-02',unit_stock:12,deduct_order:2}]},{year:2026,month:null}),/class="ded"/,'stacked stock');
 assert.match(p.renderBottom(DD,{year:2026,month:11}),/data-ov-crumb="year"[\s\S]*<b>พ\.ย\.<\/b>/,'breadcrumb');
 assert.ok(!/NaN|undefined/.test(BT),'no NaN');
@@ -110,7 +114,7 @@ assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.m
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=14/);assert.match(html,/js\/productivity\.js\?v=12/);
+assert.match(html,/css\/productivity\.css\?v=15/);assert.match(html,/js\/productivity\.js\?v=13/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));

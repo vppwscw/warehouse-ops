@@ -725,17 +725,9 @@ document.getElementById('logoutBtn').innerHTML    = ICONS.logout   + '<span clas
   side.addEventListener('click', hide);
   side.addEventListener('scroll', ()=>{ hide(); closeNavFlyout(false); });
 })();
-// ---- table density (stored per browser) ----
-(function(){
-  const btns = document.querySelectorAll('[data-density]');
-  const set = v => {
-    document.body.classList.toggle('compact', v === '1');
-    btns.forEach(b=>b.setAttribute('aria-pressed', String(b.dataset.density === v)));
-  };
-  let saved = '0'; try{ saved = localStorage.getItem('wo.density') || '0'; }catch(e){}
-  set(saved);
-  btns.forEach(b=>b.addEventListener('click', ()=>{ set(b.dataset.density); try{ localStorage.setItem('wo.density', b.dataset.density); }catch(e){} }));
-})();
+// Density toggle removed: always default (spacious); clear any saved compact choice.
+try{ localStorage.removeItem('wo.density'); }catch(e){}
+document.body.classList.remove('compact');
 
 // which filter controls make sense on each view (others are hidden)
 const VIEW_FILTERS = {

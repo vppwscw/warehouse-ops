@@ -36,7 +36,7 @@ assert.match(adminJs, /label:'Productivity'/);
 assert.match(adminJs, /scopes\.some\(s=>s\.profile_id===uid && String\(s\.warehouse\)\.toUpperCase\(\)===w\)/);
 assert.match(adminJs, /w==='B' && lvOf\(profile\)>=4/, 'LV4 widening is B only (UI, no data)');
 assert.match(html, /aria-label="Productivity"/);
-assert.match(html, /js\/admin\.js\?v=128/);
+assert.match(html, /js\/admin\.js\?v=129/);
 assert.match(afterLogin, /await refreshAll\(validView \? hashed\.view : 'dashboard'\);/);
 assert.doesNotMatch(afterLogin, /goView\(validView/,
   'the deep link is not routed before staff_scope finishes loading');

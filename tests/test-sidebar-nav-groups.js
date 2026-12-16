@@ -104,7 +104,7 @@ const reach = r => [...viewsIn(r.nav.replace(/<div class="ng-items"[^>]* hidden>
 {
   ok(/closest\('\[data-nav-group\]'\)[\s\S]{0,80}toggleNavGroup/.test(js), 'header click routed (no-op)');
   ok(/const NAV_COLLAPSE_ENABLED = false;/.test(js), 'collapse disabled');
-  ok(/css\/admin\.css\?v=110/.test(html) && /js\/admin\.js\?v=128/.test(html), 'cache bumped');
+  ok(/css\/admin\.css\?v=110/.test(html) && /js\/admin\.js\?v=129/.test(html), 'cache bumped');
 }
 // 9) OPS flyout (step 15)
 {
@@ -165,3 +165,5 @@ const reach = r => [...viewsIn(r.nav.replace(/<div class="ng-items"[^>]* hidden>
   ok(wl('ASSISTANT', 2, []).join() === '', 'no scope = none');
 }
 console.log(`Sidebar nav group checks passed: ${n}/${n}`);
+{const fs2=require('fs'),h=fs2.readFileSync(require('path').join(__dirname,'..','erp.html'),'utf8'),a=fs2.readFileSync(require('path').join(__dirname,'..','js','admin.js'),'utf8');
+if(/data-density|class="seg density"/.test(h)||/getItem\('wo\.density'\)/.test(a)||!/removeItem\('wo\.density'\)/.test(a))throw new Error('density toggle must be gone and saved value cleared');console.log('density toggle removal ok');}

@@ -201,7 +201,8 @@
       ovCard('stk','STOCK ON HAND',['Target','-'],['Actual',stockV==null?'-':fmt(stockV)],null,'-','-',stockV==null?'ยังไม่มีข้อมูล':''),
       ovCard('rej','Reject Transport QC',['Reject','-'],['Cases','-'],null,'-','-','ยังไม่มีข้อมูล')
     ].join('');
-    return `<div class="prod-ov"><div class="prod-ov-banner"><div><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div></div><div class="prod-ov-cards">${cardsHtml}</div>${renderBottom(ovState().cache[ovState().year],ovState())}</div>`;
+    lastTitle=`<div class="prod-ov-title"><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div>`;
+    return `<div class="prod-ov"><div class="prod-ov-cards">${cardsHtml}</div>${renderBottom(ovState().cache[ovState().year],ovState())}</div>`;
   }
   const dayLabel=r=>String(r.work_date||'').slice(5);
   function receiveDaily(d,basis){return d.receive.filter(r=>r.basis===basis);}
@@ -355,10 +356,13 @@
     }catch(_){o.cache[year]={monthly:[],daily:[],stock:[]};console.error('Productivity overview year load failed');}
     o.loading=0;refreshOv();
   }
+  let lastTitle='';
   function renderView(){
     const {t,s}=findSub(state.topic,state.sub);state.topic=t.id;state.sub=s.id;
     renderStatus();
+    lastTitle='';
     if($('prodBody'))$('prodBody').innerHTML=renderPage(t.id,s.id,state.data);
+    if($('prodTitle')){$('prodTitle').innerHTML=lastTitle;$('prodTitle').hidden=!lastTitle;}
     ensureOv();
   }
   async function load(bypass){
@@ -464,5 +468,5 @@
     if(!$('prodFrom').value){const r=rangePreset('month');$('prodFrom').value=r.from;$('prodTo').value=r.to;}
     load(false);
   }
-  return {pctShares,ovView,monthlyFromDaily,renderBottom,mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,pageSources,pageLevel,renderSources,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
+  return {getTitle:()=>lastTitle,pctShares,ovView,monthlyFromDaily,renderBottom,mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,pageSources,pageLevel,renderSources,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
 });

@@ -62,8 +62,6 @@
 
 /* OVERVIEW own style (scoped .prod-ov) — admin tokens, flat, stacked charts */
 .prod-ov{font-family:'IBM Plex Sans Thai',system-ui,sans-serif;color:var(--ink)}
-.prod-ov-banner{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 18px;margin-bottom:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
-.prod-ov-banner b{font-size:20px;font-weight:600}.prod-ov-banner span{margin-left:12px;color:var(--ink-3);font-size:13px}
 .prod-ov-pill{padding:5px 14px;border-radius:999px;background:var(--accent-wash);color:var(--accent);font-weight:600;font-size:13px}
 .prod-ov-cards{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:12px}
 .prod-ov-card{--c:#1B5E8C;border:1px solid var(--line);border-top:3px solid var(--c);border-radius:12px;background:var(--surface);text-align:center;padding:0 0 12px;color:var(--c)}
@@ -102,3 +100,7 @@
 .prod-ov-stock .prod-ov-bars{flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:8px 12px}
 .prod-ov-stock .prod-ov-bars>div{margin:0;flex:1;min-height:14px}
 @media(max-width:900px){.prod-ov-line svg{min-width:640px}.prod-ov-line{overflow-x:auto}}
+
+.prod-title{order:0;display:flex;align-items:center;gap:12px;flex-wrap:wrap;flex:1 1 auto;min-width:0;padding:0 6px}.prod-title[hidden]{display:none}
+.prod-ov-title b{font-size:18px;font-weight:600}.prod-ov-title span{margin-left:10px;color:var(--ink-3);font-size:13px}
+@media(max-width:640px){.prod-title{flex-basis:100%}}

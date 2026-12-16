@@ -48,7 +48,7 @@ for(const t of p.TOPICS)for(const s of t.subs){
 }
 assert.match(p.renderPage('receive','location',D),/&lt;img src=x/);
 const OV=p.renderPage('overview','overall',D),OV0=p.renderPage('overview','overall',EMPTY);
-assert.match(OV,/Warehouse A KPI Overview/);
+assert.match(p.getTitle(),/Warehouse A KPI Overview/);assert.match(p.getTitle(),/Overall Performance/);
 assert.match(OV,/INBOUND[\s\S]*PUTAWAY[\s\S]*OUTBOUND[\s\S]*STOCK ON HAND[\s\S]*Reject Transport QC/,'5 cards in order');
 assert.match(OV,/Target : 64 units\/hr/);assert.match(OV,/Target : 78 units\/hr/);
 assert.match(OV,/<b>3,421<\/b>/,'stock actual');
@@ -72,7 +72,7 @@ assert.match(p.renderBottom(DD,{year:2026,month:null}),/prod-ov-col/);
 assert.match(p.renderBottom({monthly:[],daily:[],stock:[{snapshot_date:'2026-12-02',unit_stock:12,deduct_order:2}]},{year:2026,month:null}),/class="ded"/,'stacked stock');
 assert.match(p.renderBottom(DD,{year:2026,month:11}),/data-ov-crumb="year"[\s\S]*<b>พ\.ย\.<\/b>/,'breadcrumb');
 assert.ok(!/NaN|undefined/.test(BT),'no NaN');
-assert.match(OV0,/Overall Performance \| - On Target/,'no data -> no fake 100%');
+assert.match(p.getTitle(),/Overall Performance \| - On Target/,'no data -> no fake 100%');
 assert.ok(!/>1,314<|>760</.test(OV+OV0),'no screenshot values');
 assert.match(p.renderPage('pick','daily',D),/Pick : Unit \(NEW PL\)[\s\S]*?>40<small>units/);
 assert.match(p.renderPage('pick','daily',D),/<td>2026-12-02<\/td><td>0<\/td><td>0<\/td><td>-<\/td>/,'zero hours -> dash');
@@ -113,7 +113,7 @@ assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.m
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=16/);assert.match(html,/js\/productivity\.js\?v=14/);
+assert.match(html,/css\/productivity\.css\?v=17/);assert.match(html,/js\/productivity\.js\?v=15/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));
@@ -121,3 +121,5 @@ assert.match(css,/\.prod-sub\.soon\{/);assert.match(css,/\.prod-soon\{/);
 for(const [n,t] of [['erp.html',html],['productivity.css',css],['productivity.js',src]])assert.ok(!t.includes('\u00e0\u00b8'),`${n} has no mojibake`);
 console.log('Productivity self-check passed: Bangkok ranges, inclusive bounds, aggregation, rounding, escaping, topic tabs + sub-pages');
 {const adm=fs.readFileSync(path.join(root,'js/admin.js'),'utf8');assert.match(adm,/sb\.hidden = \(id === 'productivity'\)/,'sync badge hidden on productivity only');var css0;assert.match(css0=fs.readFileSync(path.join(root,'css/admin.css'),'utf8'),/\.sync-box\[hidden\]\{display:none/);}
+
+assert.ok(!/prod-ov-banner/.test(OD),'banner no longer in body');assert.match(require('fs').readFileSync(__dirname+'/../erp.html','utf8'),/class="prod-bar">\s*<div class="prod-title" id="prodTitle"/,'title slot inside filter bar');

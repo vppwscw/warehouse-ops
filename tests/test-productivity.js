@@ -59,7 +59,10 @@ assert.deepEqual(yv.stock.map(r=>[r.n,r.value]),[[11,9],[12,12]],'stock = last s
 assert.deepEqual(mv.line.map(r=>r.n),[3,20],'day drill');assert.equal(mv.stock.length,2);
 assert.equal(p.ovView(DD,2025,null).line.length,0,'other year empty');
 const BT=p.renderBottom(DD,{year:2026,month:null});
-assert.match(BT,/<polyline/);assert.match(BT,/data-ov-drill="11"/);assert.match(BT,/data-ov-year/);assert.match(BT,/feDropShadow/);
+assert.match(BT,/prod-ov-col/);assert.ok(!BT.includes('<polyline'),'flat stacked, no line');assert.match(BT,/data-ov-mode="units"/);assert.match(BT,/data-ov-drill="11"/);assert.match(BT,/data-ov-year/);assert.match(BT,/(\d+)%/);
+assert.deepEqual(p.pctShares([1,1,1]).reduce((a,b)=>a+b,0),100,'shares sum to 100');assert.equal(p.pctShares([0,0,0]),null,'zero total = gap');
+assert.match(p.renderBottom(DD,{year:2026,month:null,mode:'units'}),/prod-ov-col/);
+assert.match(p.renderBottom({monthly:[],daily:[],stock:[{snapshot_date:'2026-12-02',unit_stock:12,deduct_order:2}]},{year:2026,month:null}),/class="ded"/,'stacked stock');
 assert.match(p.renderBottom(DD,{year:2026,month:11}),/data-ov-crumb="year"[\s\S]*<b>พ\.ย\.<\/b>/,'breadcrumb');
 assert.ok(!/NaN|undefined/.test(BT),'no NaN');
 assert.match(OV0,/Overall Performance \| - On Target/,'no data -> no fake 100%');
@@ -99,7 +102,7 @@ assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.m
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=10/);assert.match(html,/js\/productivity\.js\?v=8/);
+assert.match(html,/css\/productivity\.css\?v=11/);assert.match(html,/js\/productivity\.js\?v=9/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));

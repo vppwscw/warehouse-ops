@@ -524,5 +524,5 @@
     state.rangeLabel&&state.rangeLabel();
     load(false);
   }
-  return {fmtDmy,rangeLabel,calCells,pickDay,calHtml,getTitle:()=>lastTitle,pctShares,ovView,monthlyFromDaily,renderBottom,mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,pageSources,pageLevel,renderSources,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
+  return {fitOv,fmtDmy,rangeLabel,calCells,pickDay,calHtml,getTitle:()=>lastTitle,pctShares,ovView,monthlyFromDaily,renderBottom,mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,pageSources,pageLevel,renderSources,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
 });

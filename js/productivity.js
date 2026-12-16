@@ -106,7 +106,11 @@
       const src=(dd.monthly&&dd.monthly.length)?dd.monthly:monthlyFromDaily(dd.daily);
       const line=src.filter(r=>String(r.month_start).slice(0,4)===yk).map(r=>({n:Number(String(r.month_start).slice(5,7)),label:monthLabel(Number(String(r.month_start).slice(5,7))),inbound_units:Number(r.inbound_units)||0,putaway_units:Number(r.putaway_units)||0,outbound_units:Number(r.outbound_units)||0})).sort((a,b)=>a.n-b.n);
       const last=new Map();for(const r of stockSorted){if(String(r.snapshot_date).slice(0,4)===yk)last.set(Number(String(r.snapshot_date).slice(5,7)),{v:Number(r.unit_stock),d:r.deduct_order==null?null:Number(r.deduct_order)});}
-      const stock=[...last].sort((a,b)=>a[0]-b[0]).map(([n,v])=>({n,label:monthLabel(n),value:v.v,deduct:v.d}));
+      // Fallback when a month has no stock snapshot: OVERVIEW DATA on_hand (monthly row, else last daily row of that month). No deduct split.
+      const oh=new Map();
+      for(const r of dd.daily||[]){if(String(r.work_date).slice(0,4)===yk&&r.on_hand!=null)oh.set(Number(String(r.work_date).slice(5,7)),Number(r.on_hand));}
+      for(const r of dd.monthly||[]){if(String(r.month_start).slice(0,4)===yk&&r.on_hand!=null)oh.set(Number(String(r.month_start).slice(5,7)),Number(r.on_hand));}
+      const stock=[];for(let n=1;n<=12;n++){const v=last.get(n);stock.push(v?{n,label:monthLabel(n),value:v.v,deduct:v.d}:oh.has(n)?{n,label:monthLabel(n),value:oh.get(n),deduct:null}:{n,label:monthLabel(n),value:null,deduct:null});}
       return {line,stock};
     }
     const line=(dd.daily||[]).filter(r=>String(r.work_date).slice(0,7)===mk).map(r=>({n:Number(String(r.work_date).slice(8,10)),label:String(Number(String(r.work_date).slice(8,10))),inbound_units:Number(r.inbound_units)||0,putaway_units:Number(r.putaway_units)||0,outbound_units:Number(r.outbound_units)||0})).sort((a,b)=>a.n-b.n);
@@ -155,11 +159,11 @@
     return svg+`</svg><div class="prod-legend prod-ov-legend">${SER.map(([l,,c],k)=>`<span><i style="background:${c}"></i>${l} ${mode==='pct'?Math.round(tot[k]/all*100)+'%':esc(fmt(tot[k]))}</span>`).join('')}</div>`;
   }
   function stockBars(rows){
-    if(!rows.length)return '<p class="prod-muted">-</p>';
-    const max=Math.max(1,...rows.map(r=>r.value));
+    if(!rows.some(r=>r.value!=null))return '<p class="prod-muted">-</p>';
+    const max=Math.max(1,...rows.map(r=>r.value||0));
     const seg=r=>{const dd=r.deduct==null?0:Math.max(0,Math.min(r.deduct,r.value));return [r.value-dd,dd];};
     const hasD=rows.some(r=>r.deduct!=null);
-    return `<div class="prod-ov-bars">${rows.map(r=>{const [fr,dd]=seg(r),wd=Math.max(6,r.value/max*100);return `<div><span>${esc(r.label)}</span><div class="prod-ov-track"><button type="button" class="prod-ov-bar" data-ov-drill="${r.n}" title="${esc(r.label)}: ${esc(fmt(r.value))}${r.deduct==null?'':' (Deduct '+esc(fmt(dd))+')'}" style="width:${wd.toFixed(1)}%"><i class="free" style="flex:${fr}"></i>${dd>0?`<i class="ded" style="flex:${dd}"></i>`:''}</button><b class="prod-ov-val">${esc(fmt(r.value))}</b></div></div>`;}).join('')}</div><div class="prod-legend prod-ov-legend"><span><i style="background:#3C7A89"></i>Stock</span>${hasD?'<span><i style="background:#9CC3CC"></i>Deduct Order</span>':''}</div>`;
+    return `<div class="prod-ov-bars">${rows.map(r=>{if(r.value==null)return `<div class="prod-ov-empty"><span>${esc(r.label)}</span><div class="prod-ov-track"><b class="prod-ov-val">-</b></div></div>`;const [fr,dd]=seg(r),wd=Math.max(6,r.value/max*100);return `<div><span>${esc(r.label)}</span><div class="prod-ov-track"><button type="button" class="prod-ov-bar" data-ov-drill="${r.n}" title="${esc(r.label)}: ${esc(fmt(r.value))}${r.deduct==null?'':' (Deduct '+esc(fmt(dd))+')'}" style="width:${wd.toFixed(1)}%"><i class="free" style="flex:${fr}"></i>${dd>0?`<i class="ded" style="flex:${dd}"></i>`:''}</button><b class="prod-ov-val">${esc(fmt(r.value))}</b></div></div>`;}).join('')}</div><div class="prod-legend prod-ov-legend"><span><i style="background:#3C7A89"></i>Stock</span>${hasD?'<span><i style="background:#9CC3CC"></i>Deduct Order</span>':''}</div>`;
   }
   function renderBottom(data,ov){
     let body1,body2;

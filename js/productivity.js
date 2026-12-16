@@ -201,7 +201,7 @@
       ovCard('stk','STOCK ON HAND',['Target','-'],['Actual',stockV==null?'-':fmt(stockV)],null,'-','-',stockV==null?'ยังไม่มีข้อมูล':''),
       ovCard('rej','Reject Transport QC',['Reject','-'],['Cases','-'],null,'-','-','ยังไม่มีข้อมูล')
     ].join('');
-    return `<div class="prod-ov"><div class="prod-ov-banner"><div><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div></div><div class="prod-ov-cards">${cardsHtml}</div>${renderBottom(ovState().cache[ovState().year],ovState())}</div>${overviewDailyTable(d)}`;
+    return `<div class="prod-ov"><div class="prod-ov-banner"><div><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div></div><div class="prod-ov-cards">${cardsHtml}</div>${renderBottom(ovState().cache[ovState().year],ovState())}</div>`;
   }
   const dayLabel=r=>String(r.work_date||'').slice(5);
   function receiveDaily(d,basis){return d.receive.filter(r=>r.basis===basis);}
@@ -211,16 +211,6 @@
     return cards([card('Container',fmt(containers),''),card('Unit',fmt(units),'units'),card('Headcount',avgHc==null?'-':avgHc.toFixed(1),'avg','',true),card('AVG HRS',containers?(hours/containers).toFixed(1):'-','hrs/container'),card('Hours',fmt(hours),'hrs')])+
       panel(`Container / Unit ตาม ${title}`,barChart(rows,dayLabel,[['Containers','containers',C_OUT],['Units','units',C_IN]],`Receive ${basis} by date`))+
       tablePanel('รายวัน',['Date','Containers','Units','Hours','Avg. headcount (beta)'],rows.map(r=>[r.work_date,fmt(r.containers),fmt(r.units),fmt(r.hours),r.headcount==null?'-':fmt(r.headcount)]));
-  }
-  /** Single daily table for OVERVIEW (merged from old Productivity + Daily tabs). Newest first; '-' for missing; totals row. */
-  function overviewDailyTable(d){
-    const wms=new Map(),wha=new Map();
-    for(const r of d.receive||[]){const m=r.basis==='wms'?wms:wha;m.set(r.work_date,(m.get(r.work_date)||0)+(Number(r.units)||0));}
-    const rows=[...(d.overview||[])].sort((a,b)=>String(b.work_date).localeCompare(String(a.work_date)));
-    const n=v=>v==null||v===''?null:Number(v)||0,f=v=>v==null?'-':fmt(v);
-    const body=rows.map(r=>{const pm=(Number(r.putaway_minutes)||0)/60;return [r.work_date,f(n(r.inbound_containers)),f(n(r.inbound_units)),wms.has(r.work_date)?fmt(wms.get(r.work_date)):'-',wha.has(r.work_date)?fmt(wha.get(r.work_date)):'-',f(n(r.outbound_units)),f(n(r.putaway_units)),fmtOrDash(perHour(Number(r.putaway_units)||0,pm))];});
-    if(rows.length){const sm=k=>sum(rows,k),sv=m=>[...m.values()].reduce((x,y)=>x+y,0);body.push(['รวม',fmt(sm('inbound_containers')),fmt(sm('inbound_units')),wms.size?fmt(sv(wms)):'-',wha.size?fmt(sv(wha)):'-',fmt(sm('outbound_units')),fmt(sm('putaway_units')),fmtOrDash(perHour(sm('putaway_units'),sm('putaway_minutes')/60))]);}
-    return tablePanel('รายวัน',['Date','Containers','Inbound units','Receive WMS','Receive WH-A','Pick units','Putaway units','Putaway units/hr'],body);
   }
   function transportInWms(d){
     const rows=receiveDaily(d,'wms');

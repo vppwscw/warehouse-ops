@@ -82,8 +82,7 @@ assert.match(p.renderPage('stock','remaining',D),/Unit stock<\/div><div class="p
 assert.match(p.renderPage('receive','wha',D),/Headcount<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">3\.0/);
 assert.match(p.renderPage('receive','wms',D),/Headcount<span class="prod-beta">beta<\/span><\/div><div class="prod-kpi-value">-/);
 const OD=p.renderPage('overview','overall',D);
-assert.match(OD,/Receive WMS<\/th><th>Receive WH-A/,'daily table cols');assert.match(OD,/<td>รวม<\/td>/,'totals row');
-assert.ok(OD.indexOf('2026-12-02')<OD.indexOf('2026-12-01'),'newest first');
+assert.ok(!/Receive WMS|<td>รวม<\/td>|รายวัน/.test(OD),'daily table removed');assert.ok(!/overviewDailyTable/.test(require('fs').readFileSync(__dirname+'/../js/productivity.js','utf8')),'no dead daily code');assert.ok(!/prod-bar:has\(>\.prod-subs\[hidden\]\)/.test(require('fs').readFileSync(__dirname+'/../css/productivity.css','utf8')),'date bar not hidden with empty subs');
 assert.equal(p.TOPICS.find(x=>x.id==='overview').subs.length,1,'one overview sub');
 assert.equal(p.findSub('overview','productivity').s.id,'overall');assert.equal(p.findSub('overview','daily').s.id,'overall');
 assert.equal(p.renderTopicBar('overview','overall',[]).subs,'','no sub bar');
@@ -114,7 +113,7 @@ assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.m
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(html,/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=15/);assert.match(html,/js\/productivity\.js\?v=13/);
+assert.match(html,/css\/productivity\.css\?v=16/);assert.match(html,/js\/productivity\.js\?v=14/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));

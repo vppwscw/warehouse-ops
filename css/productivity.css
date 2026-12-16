@@ -57,7 +57,7 @@
 .prod-bar>.prod-subs{max-width:100%}.prod-bar .prod-sub{padding:7px 10px}.prod-bar .prod-sub small{display:none}
 .prod-bar>.prod-head{order:1}.prod-bar .prod-toolbar{gap:8px;margin-left:auto!important}.prod-bar .prod-date input{width:136px}
 .prod-bar .prod-lamp{min-height:34px;padding:4px 10px}.prod-bar .prod-pop{right:8px;top:100%}
-.prod-bar:has(>.prod-subs[hidden]){display:none}
+.prod-bar>.prod-subs[hidden]{display:none}
 @media(max-width:640px){.prod-bar .prod-toolbar{width:100%}.prod-bar .prod-date{width:100%}.prod-bar .prod-date input{flex:1;width:auto;min-width:0}.prod-bar>.prod-head{margin-left:auto!important}}
 
 /* OVERVIEW own style (scoped .prod-ov) — admin tokens, flat, stacked charts */

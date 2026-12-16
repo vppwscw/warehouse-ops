@@ -13,6 +13,7 @@ function setup() {
   global.document = {
     getElementById: id => els[id] || (els[id] = mk(id)),
     querySelectorAll: () => [],
+    addEventListener() {},
   };
   const calls = [];
   const signals = [];

@@ -423,8 +423,8 @@
     const btn=$('prodRangeBtn'),pop=$('prodRangePop');if(!btn||!pop)return;
     const from=()=>$('prodFrom').value,to=()=>$('prodTo').value;
     let view={y:0,m:0},pk={start:null,end:null};
-    const label=()=>{btn.querySelector('span').textContent=rangeLabel(from(),to());};
-    const draw=hover=>{pop.querySelector('.prod-cal').innerHTML=calHtml(view.y,view.m,pk,hover);};
+    const label=()=>{const sp=btn.querySelector('span');if(sp)sp.textContent=rangeLabel(from(),to());};
+    const draw=hover=>{const c=pop.querySelector('.prod-cal');if(c)c.innerHTML=calHtml(view.y,view.m,pk,hover);};
     const apply=(f,t)=>{$('prodFrom').value=f;$('prodTo').value=t;label();close();load(false);};
     function close(){if(pop.hidden)return;pop.hidden=true;btn.setAttribute('aria-expanded','false');}
     function open(){const f=from()||localDate(new Date());view={y:+f.slice(0,4),m:+f.slice(5,7)-1};pk={start:from()||null,end:to()||null};draw();pop.hidden=false;btn.setAttribute('aria-expanded','true');}
@@ -436,6 +436,7 @@
       const dy=e.target.closest('[data-cal-day]');if(dy){const r=pickDay(pk,dy.dataset.calDay);pk=r.pk;if(r.done)apply(pk.start,pk.end);else draw();}
     });
     pop.addEventListener('mouseover',e=>{const dy=e.target.closest('[data-cal-day]');if(dy&&pk.start&&!pk.end)draw(dy.dataset.calDay);});
+    if(typeof document.addEventListener!=='function')return;
     document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden){close();btn.focus();}});
     document.addEventListener('click',e=>{if(!pop.hidden&&!e.target.closest('#prodRangeWrap'))close();});
     state.rangeLabel=label;label();

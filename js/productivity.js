@@ -90,26 +90,66 @@
     const sub=([l,v])=>`<div><small>${esc(l)}</small><b>${esc(v)}</b></div>`;
     return `<article class="prod-ov-card ${cls}"><header>${esc(title)}</header><div class="prod-ov-metrics">${sub(m1)}<i></i>${sub(m2)}</div>${gauge(pct)}<div class="prod-ov-rate">${esc(rate)}</div><div class="prod-ov-target">Target : ${esc(target)}</div></article>`;
   }
-  function monthSeries(d){
-    const m=new Map();for(const r of d.monthly||[]){const k=String(r.month_start||'').slice(0,7);if(k)m.set(k,r);}
-    const keys=[...m.keys()].sort();return keys.map(k=>({key:k,label:TH_MONTHS[Number(k.slice(5,7))-1]||k,r:m.get(k)}));
+  // Bottom charts: own year fetch (independent of toolbar range), Year > Month > Day drill-down.
+  const MONTH_KEYS=['inbound_units','putaway_units','outbound_units'];
+  const monthLabel=m=>TH_MONTHS[m-1]||String(m);
+  function monthlyFromDaily(daily){
+    const m=new Map();
+    for(const r of daily||[]){const k=String(r.work_date||'').slice(0,7);if(!k)continue;const x=m.get(k)||{month_start:`${k}-01`,inbound_units:0,putaway_units:0,outbound_units:0};for(const f of MONTH_KEYS)x[f]+=Number(r[f])||0;m.set(k,x);}
+    return [...m.values()];
   }
-  function lineChart(d){
-    const rows=monthSeries(d);if(!rows.length)return '<p class="prod-muted">-</p>';
+  /** Rows for the two charts. month=null -> 12 months of the year; month=n -> days of that month. */
+  function ovView(data,year,month){
+    const dd=data||{monthly:[],daily:[],stock:[]},yk=String(year),mk=month?`${yk}-${String(month).padStart(2,'0')}`:null;
+    const stockSorted=[...(dd.stock||[])].filter(r=>r.unit_stock!=null).sort((a,b)=>String(a.snapshot_date).localeCompare(String(b.snapshot_date)));
+    if(!mk){
+      const src=(dd.monthly&&dd.monthly.length)?dd.monthly:monthlyFromDaily(dd.daily);
+      const line=src.filter(r=>String(r.month_start).slice(0,4)===yk).map(r=>({n:Number(String(r.month_start).slice(5,7)),label:monthLabel(Number(String(r.month_start).slice(5,7))),inbound_units:Number(r.inbound_units)||0,putaway_units:Number(r.putaway_units)||0,outbound_units:Number(r.outbound_units)||0})).sort((a,b)=>a.n-b.n);
+      const last=new Map();for(const r of stockSorted){if(String(r.snapshot_date).slice(0,4)===yk)last.set(Number(String(r.snapshot_date).slice(5,7)),Number(r.unit_stock));}
+      const stock=[...last].sort((a,b)=>a[0]-b[0]).map(([n,v])=>({n,label:monthLabel(n),value:v}));
+      return {line,stock};
+    }
+    const line=(dd.daily||[]).filter(r=>String(r.work_date).slice(0,7)===mk).map(r=>({n:Number(String(r.work_date).slice(8,10)),label:String(Number(String(r.work_date).slice(8,10))),inbound_units:Number(r.inbound_units)||0,putaway_units:Number(r.putaway_units)||0,outbound_units:Number(r.outbound_units)||0})).sort((a,b)=>a.n-b.n);
+    const stock=stockSorted.filter(r=>String(r.snapshot_date).slice(0,7)===mk).map(r=>({n:Number(String(r.snapshot_date).slice(8,10)),label:String(Number(String(r.snapshot_date).slice(8,10))),value:Number(r.unit_stock)}));
+    return {line,stock};
+  }
+  function crumbs(ov){
+    const y=`<button type="button" class="prod-ov-crumb" data-ov-crumb="year">${esc(ov.year)}</button>`;
+    return `<nav class="prod-ov-nav" aria-label="drill">${ov.month?`${y} › <b>${esc(monthLabel(ov.month))}</b>`:`<b>${esc(ov.year)}</b>`}</nav>`;
+  }
+  function ovSelects(ov){
+    const cy=Number(localDate().slice(0,4)),ys=new Set([cy-2,cy-1,cy,ov.year]);
+    const yo=[...ys].sort().map(y=>`<option value="${y}"${y===ov.year?' selected':''}>${y}</option>`).join('');
+    const mo=`<option value="">ทุกเดือน</option>`+TH_MONTHS.map((l,i)=>`<option value="${i+1}"${ov.month===i+1?' selected':''}>${l}</option>`).join('');
+    return `<span class="prod-ov-sel"><select data-ov-year aria-label="ปี">${yo}</select><select data-ov-month aria-label="เดือน">${mo}</select></span>`;
+  }
+  function lineChart(rows,ov){
+    if(!rows.length)return '<p class="prod-muted">-</p>';
     const S=[['INBOUND','inbound_units','#3949AB'],['PUTAWAY','putaway_units','#E57373'],['OUTBOUND','outbound_units','#2E7D32']];
-    const w=760,h=240,padL=16,padR=44,padT=14,padB=30,max=Math.max(1,...rows.flatMap(x=>S.map(q=>Number(x.r[q[1]])||0)));
-    const X=i=>padL+(rows.length===1?(w-padL-padR)/2:i*(w-padL-padR)/(rows.length-1)),Y=v=>padT+(h-padT-padB)*(1-v/max);
-    let svg=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Overview monthly">`;
+    const w=760,h=250,padL=24,padR=44,padT=18,padB=30,dx=8,dy=-6,max=Math.max(1,...rows.flatMap(x=>S.map(q=>x[q[1]])));
+    const X=i=>padL+(rows.length===1?(w-padL-padR-dx)/2:i*(w-padL-padR-dx)/(rows.length-1)),Y=v=>padT-dy+(h-padT+dy-padB)*(1-v/max)+dy;
+    let svg=`<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="Overview monthly"><defs><filter id="ovsh" x="-5%" y="-5%" width="110%" height="120%"><feDropShadow dx="3" dy="5" stdDeviation="2" flood-opacity=".3"/></filter><linearGradient id="ovarea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3949AB" stop-opacity=".35"/><stop offset="1" stop-color="#3949AB" stop-opacity="0"/></linearGradient></defs>`;
     for(let g=0;g<=4;g++){const v=max*g/4,y=Y(v);svg+=`<line x1="${padL}" x2="${w-padR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#eee"/><text x="${w-padR+6}" y="${(y+4).toFixed(1)}">${v>=1000?(v/1000).toFixed(1).replace('.0','')+'K':Math.round(v)}</text>`;}
-    for(const [label,key,color] of S){svg+=`<polyline fill="none" stroke="${color}" stroke-width="2" points="${rows.map((x,i)=>`${X(i).toFixed(1)},${Y(Number(x.r[key])||0).toFixed(1)}`).join(' ')}"/>`;rows.forEach((x,i)=>{const v=Number(x.r[key])||0;svg+=`<circle cx="${X(i).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3" fill="${color}"><title>${esc(label)} ${esc(x.label)}: ${esc(fmt(v))}</title></circle>`;});}
+    const pts=(key,ox=0,oy=0)=>rows.map((x,i)=>`${(X(i)+ox).toFixed(1)},${(Y(x[key])+oy).toFixed(1)}`).join(' ');
+    svg+=`<polygon fill="url(#ovarea)" points="${X(0).toFixed(1)},${Y(0).toFixed(1)} ${pts('inbound_units')} ${X(rows.length-1).toFixed(1)},${Y(0).toFixed(1)}"/>`;
+    S.forEach(([label,key,color],si)=>{
+      svg+=`<polyline fill="none" stroke="${color}" stroke-opacity=".28" stroke-width="3" points="${pts(key,dx,dy)}"/>`;
+      svg+=`<polyline fill="none" stroke="${color}" stroke-width="3"${si===1?' stroke-dasharray="6 3"':''} filter="url(#ovsh)" points="${pts(key)}"/>`;
+      rows.forEach((x,i)=>{svg+=`<circle class="prod-ov-pt" tabindex="0" role="button" data-ov-drill="${x.n}" cx="${X(i).toFixed(1)}" cy="${Y(x[key]).toFixed(1)}" r="5" fill="${color}" stroke="#fff" stroke-width="2"><title>${esc(label)} ${esc(x.label)}: ${esc(fmt(x[key]))}</title></circle>`;});
+    });
     rows.forEach((x,i)=>{svg+=`<text x="${X(i).toFixed(1)}" y="${h-8}" text-anchor="middle">${esc(x.label)}</text>`;});
     return svg+`</svg><div class="prod-legend prod-ov-legend">${S.map(([l,,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join('')}</div>`;
   }
-  function stockBars(d){
-    const by=new Map();for(const r of [...(d.stock||[])].sort((a,b)=>String(a.snapshot_date).localeCompare(String(b.snapshot_date)))){if(r.unit_stock!=null)by.set(String(r.snapshot_date).slice(0,7),Number(r.unit_stock));}
-    const keys=[...by.keys()].sort();if(!keys.length)return '<p class="prod-muted">-</p>';
-    const max=Math.max(1,...by.values());
-    return `<div class="prod-ov-bars">${keys.map(k=>`<div><span>${esc(TH_MONTHS[Number(k.slice(5,7))-1]||k)}</span><div class="prod-ov-track"><div style="width:${Math.max(4,by.get(k)/max*100).toFixed(1)}%">${esc(fmt(by.get(k)))}</div></div></div>`).join('')}</div>`;
+  function stockBars(rows){
+    if(!rows.length)return '<p class="prod-muted">-</p>';
+    const max=Math.max(1,...rows.map(r=>r.value));
+    return `<div class="prod-ov-bars">${rows.map(r=>`<div><span>${esc(r.label)}</span><div class="prod-ov-track"><button type="button" class="prod-ov-bar" data-ov-drill="${r.n}" title="${esc(r.label)}: ${esc(fmt(r.value))}" style="width:${Math.max(6,r.value/max*100).toFixed(1)}%">${esc(fmt(r.value))}</button></div></div>`).join('')}</div>`;
+  }
+  function renderBottom(data,ov){
+    let body1,body2;
+    if(!data){body1=body2='<p class="prod-muted">กำลังโหลด…</p>';}
+    else{const v=ovView(data,ov.year,ov.month);body1=lineChart(v.line,ov);body2=stockBars(v.stock);}
+    return `<div class="prod-ov-bottom" id="prodOvBottom"><section class="prod-ov-line"><h2>Overview monthly ${crumbs(ov)}${ovSelects(ov)}</h2>${body1}</section><section class="prod-ov-stock"><h2>STOCK ON HAND ${crumbs(ov)}</h2>${body2}</section></div>`;
   }
   function overviewOriginal(d){
     const o=d.overview,containers=sum(o,'inbound_containers'),units=sum(o,'inbound_units'),inH=sum(o,'inbound_hours');
@@ -130,7 +170,7 @@
       ovCard('stk','STOCK ON HAND',['Target','-'],['Actual',stockV==null?'-':fmt(stockV)],null,'-','-'),
       ovCard('rej','Reject Transport QC',['Reject','-'],['Cases','-'],null,'-','-')
     ].join('');
-    return `<div class="prod-ov"><div class="prod-ov-banner"><div><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div></div><div class="prod-ov-cards">${cardsHtml}</div><div class="prod-ov-bottom"><section class="prod-ov-line"><h2>Overview monthly</h2>${lineChart(d)}</section><section class="prod-ov-stock"><h2>STOCK ON HAND</h2>${stockBars(d)}</section></div></div>`;
+    return `<div class="prod-ov"><div class="prod-ov-banner"><div><b>Warehouse ${esc(wh)} KPI Overview</b><span>${esc(dates)}</span></div><div class="prod-ov-pill">Overall Performance | ${onTarget==null?'-':onTarget+'%'} On Target</div></div><div class="prod-ov-cards">${cardsHtml}</div>${renderBottom(ovState().cache[ovState().year],ovState())}</div>`;
   }
   const dayLabel=r=>String(r.work_date||'').slice(5);
   function receiveDaily(d,basis){return d.receive.filter(r=>r.basis===basis);}
@@ -267,7 +307,8 @@
     if(signal.aborted)return;
     state.health=health;renderStatus();
   }
-  let state={sb:null,profile:null,controller:null,loadId:0,range:null,data:null,topic:'overview',sub:'overall',bound:false,wh:'A',whs:[],depts:[],dept:'',health:null};
+  function ovState(){if(!state.ov)state.ov={year:Number(localDate().slice(0,4)),month:null,cache:{},loading:0};return state.ov;}
+  let state={sb:null,ov:null,profile:null,controller:null,loadId:0,range:null,data:null,topic:'overview',sub:'overall',bound:false,wh:'A',whs:[],depts:[],dept:'',health:null};
   async function selectAll(sb,tableName,dateKey,from,to,signal,extra){
     const result=[];
     for(let start=0;;start+=PAGE){
@@ -285,10 +326,25 @@
     node.innerHTML=message?`${esc(message)}${canRetry?' <button type="button" id="prodRetry" class="btn-sm">ลองใหม่</button>':''}`:'';
     $('prodRetry')?.addEventListener('click',()=>load(true));
   }
+  function refreshOv(){const n=$('prodOvBottom');if(n){const o=ovState();n.outerHTML=renderBottom(o.cache[o.year],o);}}
+  async function ensureOv(){
+    if(state.topic!=='overview'||state.sub!=='overall'||!state.sb||state.wh!=='A')return;
+    const o=ovState(),year=o.year;if(o.cache[year]||o.loading===year)return;
+    o.loading=year;const from=`${year}-01-01`,to=`${year}-12-31`,ctl=new AbortController();
+    try{
+      const [monthly,daily,stock]=await Promise.all([
+        selectAll(state.sb,'prod_sum_overview_monthly','month_start',from,to,ctl.signal),
+        selectAll(state.sb,'prod_sum_overview_daily','work_date',from,to,ctl.signal),
+        selectAll(state.sb,'prod_sum_stock_daily','snapshot_date',from,to,ctl.signal)]);
+      o.cache[year]={monthly,daily,stock};
+    }catch(_){o.cache[year]={monthly:[],daily:[],stock:[]};console.error('Productivity overview year load failed');}
+    o.loading=0;refreshOv();
+  }
   function renderView(){
     const {t,s}=findSub(state.topic,state.sub);state.topic=t.id;state.sub=s.id;
     renderStatus();
     if($('prodBody'))$('prodBody').innerHTML=renderPage(t.id,s.id,state.data);
+    ensureOv();
   }
   async function load(bypass){
     if(!state.sb||state.wh!=='A'||!state.whs.includes('A'))return; // step 18: warehouse B has no data source, never query prod_* for it
@@ -336,6 +392,9 @@
     $('prodLamp')?.addEventListener('click',()=>{const pop=$('prodPop');if(!pop)return;pop.hidden=!pop.hidden;$('prodLamp').setAttribute('aria-expanded',String(!pop.hidden));});
     document.addEventListener?.('click',e=>{if(!e.target.closest?.('#prodLamp,#prodPop'))closePop();});
     document.addEventListener?.('keydown',e=>{if(e.key==='Escape')closePop();});
+    $('prodBody')?.addEventListener('click',e=>{const d=e.target.closest('[data-ov-drill]');if(d){const o=ovState();if(!o.month){o.month=Number(d.dataset.ovDrill);refreshOv();}return;}if(e.target.closest('[data-ov-crumb]')){ovState().month=null;refreshOv();}});
+    $('prodBody')?.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const d=e.target.closest('.prod-ov-pt[data-ov-drill]');if(d)d.dispatchEvent(new MouseEvent('click',{bubbles:true}));});
+    $('prodBody')?.addEventListener('change',e=>{const o=ovState();if(e.target.matches('[data-ov-year]')){o.year=Number(e.target.value);o.month=null;refreshOv();ensureOv();}else if(e.target.matches('[data-ov-month]')){o.month=e.target.value?Number(e.target.value):null;refreshOv();}});
     $('prodWh')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-wh]');if(b)setWh(b.dataset.prodWh);});
     $('prodWh')?.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;const i=state.whs.indexOf(state.wh),d=e.key==='ArrowRight'?1:-1;e.preventDefault();setWh(state.whs[(i+d+state.whs.length)%state.whs.length]);$('prodWh')?.querySelector('[aria-selected="true"]')?.focus();});
     $('prodBody')?.addEventListener('click',e=>{const b=e.target.closest('[data-prod-dept]');if(!b||state.wh!=='B')return;state.dept=b.dataset.prodDept;$('prodBody').innerHTML=renderComingSoon(state.depts,state.dept);});
@@ -390,5 +449,5 @@
     if(!$('prodFrom').value){const r=rangePreset('month');$('prodFrom').value=r.from;$('prodTo').value=r.to;}
     load(false);
   }
-  return {mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,pageSources,pageLevel,renderSources,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
+  return {ovView,monthlyFromDaily,renderBottom,mount,pageTitle,pickWh,renderWhChips,renderComingSoon,getState:()=>({wh:state.wh,whs:[...state.whs],loadId:state.loadId,topic:state.topic}),syncHealth,pageSources,pageLevel,renderSources,rangePreset,localDate,addDays,aggregateTop,aggregateLocation,roundHalfUp,esc,fmt,TOPICS,PAGES,findSub,renderTopicBar,renderPage,barChart};
 });

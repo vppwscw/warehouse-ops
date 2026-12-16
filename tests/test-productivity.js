@@ -113,7 +113,7 @@ assert.match(html,/id="prodTopics"/);assert.match(html,/id="prodSubs"/);assert.m
 for(const id of ['prodFrom','prodTo','prodRefresh','prodFresh','prodState','prodContent'])assert.match(html,new RegExp(`id="${id}"`));
 assert.match(require('fs').readFileSync(__dirname+'/../js/productivity.js','utf8'),/data-prod-range="month"[\s\S]*data-prod-range="7d"[\s\S]*data-prod-range="lastmonth"/);
 assert.doesNotMatch(html,/id="prodCards"|id="prodTable"|data-prod-tab=/);assert.match(html,/id="prodWh"/);
-assert.match(html,/css\/productivity\.css\?v=18/);assert.match(html,/js\/productivity\.js\?v=16/);
+assert.match(html,/css\/productivity\.css\?v=19/);assert.match(html,/js\/productivity\.js\?v=17/);
 assert.match(src,/'prod_sum_stock_daily','snapshot_date'/);
 assert.doesNotMatch(src,/prod_raw_/,'client reads summary tables only');
 for(const id of ['prodHead','prodLamp','prodPop'])assert.match(html,new RegExp(`id="${id}"`));
@@ -130,3 +130,8 @@ let r1=p.pickDay({start:null,end:null},'2026-12-10');assert.equal(r1.done,false)
 assert.equal(p.pickDay(r2.pk,'2026-12-20').done,false,'third click restarts');
 assert.match(p.calHtml(2026,11,r2.pk),/ธันวาคม 2026/);assert.equal((p.calHtml(2026,11,r2.pk).match(/class="prod-cal-d in/g)||[]).length,8,'range highlighted');
 const erp0=require('fs').readFileSync(__dirname+'/../erp.html','utf8');assert.ok(/id="prodFrom" type="hidden"/.test(erp0)&&/id="prodRangeBtn"/.test(erp0)&&!/type="date"[^>]*prodFrom|id="prodFrom" type="date"/.test(erp0),'one range control, hidden from/to');
+
+assert.ok(!/prod-gauge/.test(OV),'no gauge in cards');assert.equal((OV.match(/class="prod-ov-card /g)||[]).length,5);
+assert.match(OV,/prod-ov-chip ok">ถึงเป้า/);assert.match(OV,/prod-ov-chip low">ต่ำกว่าเป้า/);assert.match(OV,/<div class="prod-ov-hero">100%/);assert.match(OV,/<i style="width:70%">/);
+assert.match(OV,/prod-ov-card rej[\s\S]*prod-ov-chip na">ไม่มีข้อมูล[\s\S]*<i style="width:0%">/,'QC no data');
+assert.ok(!/border-top:3px/.test(require('fs').readFileSync(__dirname+'/../css/productivity.css','utf8')),'no coloured top strip');

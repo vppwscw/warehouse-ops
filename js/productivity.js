@@ -82,13 +82,12 @@
   const TARGETS={inboundHoursPerContainer:1,putawayPerHour:64,outboundPerHour:78};
   const TH_MONTHS=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   const pctOf=(actual,target)=>actual==null||!target?null:Math.round(Math.min(actual/target,1)*100);
-  function gauge(pct){
-    const has=pct!=null,r=40,len=Math.PI*r,off=has?len*(1-pct/100):len;
-    return `<svg class="prod-gauge" viewBox="0 0 100 58" role="img" aria-label="${has?pct+'%':'-'}"><path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="var(--surface-3,#E4E8ED)" stroke-width="10"/><path d="M10 50 A40 40 0 0 1 90 50" fill="none" stroke="currentColor" stroke-width="10" stroke-dasharray="${len.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/><text x="50" y="48" text-anchor="middle">${has?pct+'%':'-'}</text></svg>`;
-  }
   function ovCard(cls,title,m1,m2,pct,rate,target,note){
     const sub=([l,v])=>`<div><small>${esc(l)}</small><b>${esc(v)}</b></div>`;
-    return `<article class="prod-ov-card ${cls}"><header>${esc(title)}</header><div class="prod-ov-metrics">${sub(m1)}${sub(m2)}</div>${gauge(pct)}<div class="prod-ov-rate">${esc(rate)}</div><div class="prod-ov-target">Target : ${esc(target)}</div>${note?`<div class="prod-ov-note">${esc(note)}</div>`:''}</article>`;
+    const has=pct!=null,noData=!has&&(cls==='rej'||!!note);
+    const chip=has?(pct>=100?['ok','ถึงเป้า']:['low','ต่ำกว่าเป้า']):(noData?['na','ไม่มีข้อมูล']:['na','รอเป้าหมาย']);
+    const hero=has?pct+'%':(cls==='stk'&&m2[1]!=='-'?m2[1]:'-');
+    return `<article class="prod-ov-card ${cls}"><header><span class="prod-ov-dot"></span><span class="prod-ov-ttl">${esc(title)}</span><span class="prod-ov-chip ${chip[0]}">${chip[1]}</span></header><div class="prod-ov-hero">${esc(hero)}</div><div class="prod-ov-bar" role="img" aria-label="${has?pct+'%':'-'}"><i style="width:${has?pct:0}%"></i></div><div class="prod-ov-rate">${esc(rate)}</div><div class="prod-ov-metrics">${sub(m1)}${sub(m2)}</div><div class="prod-ov-target">Target : ${esc(target)}</div>${note?`<div class="prod-ov-note">${esc(note)}</div>`:''}</article>`;
   }
   // Bottom charts: own year fetch (independent of toolbar range), Year > Month > Day drill-down.
   const MONTH_KEYS=['inbound_units','putaway_units','outbound_units'];

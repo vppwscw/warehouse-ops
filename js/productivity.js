@@ -360,6 +360,16 @@
     o.loading=0;refreshOv();
   }
   let lastTitle='';
+  // Fill viewport: measured top of dashboard -> --ov-h; .main loses its side/bottom padding while OVERVIEW shows.
+  function fitOv(){
+    if(typeof document==='undefined'||!document.querySelector)return;
+    const ov=document.querySelector('.prod-ov'),main=ov&&ov.closest?ov.closest('.main'):null;
+    if(main&&main.classList)main.classList.toggle('prod-fill',!!ov);
+    else if(document.querySelector('.main.prod-fill'))document.querySelector('.main.prod-fill').classList.remove('prod-fill');
+    if(!ov||!ov.getBoundingClientRect||typeof window==='undefined')return;
+    ov.style.setProperty('--ov-h',Math.max(520,Math.floor(window.innerHeight-ov.getBoundingClientRect().top-24))+'px');
+  }
+  if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('resize',fitOv);
   function setSync(v){const n=$('prodRefresh');if(!n||!n.setAttribute)return;if(v)n.setAttribute('data-sync',v);else n.removeAttribute('data-sync');}
   function renderView(){
     const {t,s}=findSub(state.topic,state.sub);state.topic=t.id;state.sub=s.id;
@@ -367,6 +377,7 @@
     lastTitle='';
     if($('prodBody'))$('prodBody').innerHTML=renderPage(t.id,s.id,state.data);
     if($('prodTitle')){$('prodTitle').innerHTML=lastTitle;$('prodTitle').hidden=!lastTitle;}
+    fitOv();if(typeof requestAnimationFrame==='function')requestAnimationFrame(fitOv);
     ensureOv();
   }
   async function load(bypass){

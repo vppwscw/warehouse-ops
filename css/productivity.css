@@ -129,9 +129,12 @@
 @media(max-width:1099px){.prod-range-btn span{display:none}}
 .prod-ov-line svg text.prod-ov-pv{font:600 10px 'IBM Plex Mono',monospace}
 @media(min-width:900px){
-.prod-ov{display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px;height:calc(100vh - 215px);min-height:520px}
+.prod-ov{display:grid;grid-template-rows:auto minmax(0,1fr);gap:10px;height:var(--ov-h,calc(100vh - 215px));min-height:520px}
 .prod-ov .prod-ov-cards{margin-bottom:0}
 .prod-ov .prod-ov-card{padding:8px 12px;gap:6px}.prod-ov .prod-ov-hero{font-size:24px}.prod-ov .prod-ov-bar{height:4px}.prod-ov .prod-ov-metrics{padding-top:6px}
 .prod-ov-bottom{min-height:0}.prod-ov-line,.prod-ov-stock{display:flex;flex-direction:column;min-height:0}
 .prod-ov-line svg{flex:1;min-height:0;height:100%;width:calc(100% - 16px)}
 }
+
+@media(min-width:900px){.main.prod-fill{padding:12px}.main.prod-fill #view-productivity{width:100%;max-width:none}}
+.prod-ov-stock .prod-ov-bars>div{flex:1 1 0}
